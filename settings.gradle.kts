@@ -20,5 +20,7 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Dialer"
+// The dialer (sh.hnet.dialer)
+include(":app")
 // Diagnostics app (sh.hnet.dialer.diag): reads what the phone and the carrier really offer before the dialer is designed
 include(":diag")
