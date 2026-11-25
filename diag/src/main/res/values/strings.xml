@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dialer diagnostics</string>
+    <string name="msg_intro">Reads what this phone and its SIM cards offer a phone app: accounts, carrier features, audio routes, sensors and the apps behind calling. From contacts and the call log only counts are read.</string>
+    <string name="button_allow">Allow access</string>
+    <string name="button_read">Read the phone’s capabilities</string>
+    <string name="msg_report">Report: %1$s</string>
+
+    <!-- Access -->
+    <string name="label_section_phone">Phone and SIM cards</string>
+    <string name="label_section_phone_accounts">Calling accounts</string>
+    <string name="label_section_contacts">Contacts</string>
+    <string name="label_section_call_log">Call log</string>
+    <string name="msg_access_granted">%1$s – allowed</string>
+    <string name="msg_access_missing">%1$s – no access</string>
+    <string name="msg_call_log_restricted">Android allows the call log only to an app installed with its restricted permissions allowed. Without it the reading skips the call log.</string>
+
+    <!-- Summary -->
+    <string name="label_yes">yes</string>
+    <string name="label_no">no</string>
+    <string name="msg_summary_android">Android %1$s (API %2$s), build: %3$s</string>
+    <string name="msg_summary_dialers">Phone app: %1$s, system’s: %2$s</string>
+    <string name="msg_summary_account">Account %1$s: %2$s</string>
+    <string name="msg_summary_sim">SIM %1$s (%2$s): VoLTE: %3$s, Wi-Fi calling: %4$s, video calls: %5$s, RTT: %6$s, visual voicemail: %7$s</string>
+    <string name="msg_summary_audio">Audio routes: %1$s</string>
+    <string name="msg_summary_proximity">Proximity sensor: %1$s</string>
+    <string name="msg_summary_contacts">Contacts with a number: %1$s, starred: %2$s, numbers: %3$s</string>
+    <string name="msg_summary_call_log">Call log entries: %1$s, VoLTE: %2$s, Wi-Fi: %3$s, HD: %4$s</string>
+    <string name="msg_summary_no_access">%1$s – no access</string>
+    <string name="msg_summary_error">%1$s – error: %2$s</string>
+</resources>

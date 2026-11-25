@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Diagnostyka telefonu</string>
+    <string name="msg_intro">Sprawdza, co ten telefon i jego karty SIM dają aplikacji do dzwonienia: konta, funkcje operatora, wyjścia dźwięku, czujniki i aplikacje obsługujące połączenia. Z kontaktów i historii połączeń odczytywane są tylko liczby.</string>
+    <string name="button_allow">Zezwól na dostęp</string>
+    <string name="button_read">Odczytaj możliwości telefonu</string>
+    <string name="msg_report">Raport: %1$s</string>
+
+    <!-- Access -->
+    <string name="label_section_phone">Telefon i karty SIM</string>
+    <string name="label_section_phone_accounts">Konta połączeń</string>
+    <string name="label_section_contacts">Kontakty</string>
+    <string name="label_section_call_log">Historia połączeń</string>
+    <string name="msg_access_granted">%1$s – dostęp przyznany</string>
+    <string name="msg_access_missing">%1$s – brak dostępu</string>
+    <string name="msg_call_log_restricted">Android udostępnia historię połączeń tylko aplikacji zainstalowanej z zezwoleniem na uprawnienia zastrzeżone. Bez niego odczyt pomija historię.</string>
+
+    <!-- Summary -->
+    <string name="label_yes">tak</string>
+    <string name="label_no">nie</string>
+    <string name="msg_summary_android">Android %1$s (API %2$s), kompilacja: %3$s</string>
+    <string name="msg_summary_dialers">Aplikacja telefonu: %1$s, systemowa: %2$s</string>
+    <string name="msg_summary_account">Konto %1$s: %2$s</string>
+    <string name="msg_summary_sim">SIM %1$s (%2$s): VoLTE: %3$s, połączenia przez Wi-Fi: %4$s, wideorozmowy: %5$s, RTT: %6$s, wizualna poczta głosowa: %7$s</string>
+    <string name="msg_summary_audio">Wyjścia dźwięku: %1$s</string>
+    <string name="msg_summary_proximity">Czujnik zbliżeniowy: %1$s</string>
+    <string name="msg_summary_contacts">Kontakty z numerem: %1$s, ulubione: %2$s, numery: %3$s</string>
+    <string name="msg_summary_call_log">Wpisy w historii: %1$s, VoLTE: %2$s, Wi-Fi: %3$s, HD: %4$s</string>
+    <string name="msg_summary_no_access">%1$s – brak dostępu</string>
+    <string name="msg_summary_error">%1$s – błąd: %2$s</string>
+</resources>

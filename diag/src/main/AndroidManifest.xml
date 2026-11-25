@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Phone accounts, SIM cards, carrier configuration, voicemail and emergency numbers -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- TelecomManager.getPhoneAccount needs it for apps targeting Android 12 or newer; the report keeps only whether an account has an address, never the number -->
+    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
+    <!-- Counts only: contacts with numbers, starred, ringtones, normalized numbers -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Counts only: call types, features (VoLTE, Wi-Fi, HD), presentation, block and missed reasons; a hard-restricted permission, granted only to an app installed with it allowlisted -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            tools:ignore="DiscouragedApi,LockedOrientationActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+    <!-- Which apps handle the dialer's intents, services and broadcasts (TelephonyProbe.handlers) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.CALL" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.CALL" />
+            <data android:scheme="voicemail" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="vnd.android.cursor.dir/calls" />
+        </intent>
+        <intent>
+            <action android:name="android.telecom.action.SHOW_CALL_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.telecom.action.CHANGE_PHONE_ACCOUNTS" />
+        </intent>
+        <intent>
+            <action android:name="android.telecom.action.SHOW_RESPOND_VIA_SMS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.telecom.action.SHOW_CALL_ACCESSIBILITY_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.telecom.action.MANAGE_BLOCKED_NUMBERS" />
+        </intent>
+        <intent>
+            <action android:name="android.telephony.action.CONFIGURE_VOICEMAIL" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_DEFAULT_APPS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.telecom.InCallService" />
+        </intent>
+        <intent>
+            <action android:name="android.telecom.CallScreeningService" />
+        </intent>
+        <intent>
+            <action android:name="android.telecom.CallRedirectionService" />
+        </intent>
+        <intent>
+            <action android:name="android.telecom.ConnectionService" />
+        </intent>
+        <intent>
+            <action android:name="android.telephony.VisualVoicemailService" />
+        </intent>
+        <intent>
+            <action android:name="android.telecom.action.SHOW_MISSED_CALLS_NOTIFICATION" />
+        </intent>
+        <intent>
+            <action android:name="android.telephony.action.SHOW_VOICEMAIL_NOTIFICATION" />
+        </intent>
+        <intent>
+            <action android:name="android.telephony.action.SECRET_CODE" />
+            <data android:scheme="android_secret_code" />
+        </intent>
+        <intent>
+            <action android:name="android.provider.Telephony.SECRET_CODE" />
+            <data android:scheme="android_secret_code" />
+        </intent>
+    </queries>
+
+</manifest>
