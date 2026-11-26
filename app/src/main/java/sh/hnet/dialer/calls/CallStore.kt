@@ -8,6 +8,7 @@ import android.os.OutcomeReceiver
 import android.telecom.Call
 import android.telecom.CallEndpoint
 import android.telecom.CallEndpointException
+import android.telecom.Connection
 import android.telecom.InCallService
 import android.telecom.PhoneAccountHandle
 import android.telecom.PhoneAccountSuggestion
@@ -39,8 +40,15 @@ class CallStore(private val app: DialerApplication) {
     /**
      * @param calls The live calls in the order they came, then the ended ones still shown
      * @param canAddCall Telecom allows another call now (Add call)
+     * @param silenced Ringing calls whose ringer the user silenced (a volume key): the incoming screen stops moving
      */
-    data class Snapshot(val calls: List<CallModel> = emptyList(), val audio: AudioState = AudioState(), val muted: Boolean = false, val canAddCall: Boolean = false) {
+    data class Snapshot(
+        val calls: List<CallModel> = emptyList(),
+        val audio: AudioState = AudioState(),
+        val muted: Boolean = false,
+        val canAddCall: Boolean = false,
+        val silenced: Set<Long> = emptySet(),
+    ) {
         val live: List<CallModel> get() = calls.filter { it.live }
     }
 
@@ -52,6 +60,9 @@ class CallStore(private val app: DialerApplication) {
     val state: StateFlow<Snapshot> = _state.asStateFlow()
 
     val failure = MutableStateFlow<FailureNotice?>(null)
+
+    /** The in-call screen is in front of the user: a ringing call then needs no heads-up (SPEC §12.2). */
+    val screenShown = MutableStateFlow(false)
 
     private var service: InCallService? = null
     private var nextId = 1L
@@ -66,6 +77,10 @@ class CallStore(private val app: DialerApplication) {
     private var audio = AudioState()
     private var muted = false
     private var canAddCall = false
+    private val silenced = HashSet<Long>()
+
+    /** End and answer (SPEC §14.1): the call to answer once the call being ended is gone, by the call being ended. */
+    private var answerAfter: Pair<Long, Long>? = null
 
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) = changed(call)
@@ -107,6 +122,8 @@ class CallStore(private val app: DialerApplication) {
         audio = AudioState()
         muted = false
         canAddCall = false
+        silenced.clear()
+        answerAfter = null
         publish()
     }
 
@@ -137,6 +154,8 @@ class CallStore(private val app: DialerApplication) {
         call.unregisterCallback(callback)
         live.remove(id)
         waitingTones.remove(id)
+        silenced.remove(id)
+        answerPending()
         // The last word on it: shown as ended until its screen is done (a safety net drops it after a minute)
         val last = model(id, call).let { if (it.phase == CallPhase.DISCONNECTED) it else it.copy(phase = CallPhase.DISCONNECTED, endedAt = System.currentTimeMillis()) }
         ended[id] = last
@@ -193,6 +212,8 @@ class CallStore(private val app: DialerApplication) {
         val id = ids[call] ?: return
         if (call.details.state == Call.STATE_DISCONNECTED) endedAt.putIfAbsent(id, System.currentTimeMillis())
         selectAccountIfAsked(call)
+        if (call.details.state != Call.STATE_RINGING && call.details.state != Call.STATE_SIMULATED_RINGING) silenced.remove(id)
+        answerPending()
         publish()
     }
 
@@ -211,7 +232,7 @@ class CallStore(private val app: DialerApplication) {
 
     private fun publish() {
         val models = live.map { (id, call) -> model(id, call) } + ended.values.filter { it.id !in live }
-        _state.value = Snapshot(models, audio, muted, canAddCall)
+        _state.value = Snapshot(models, audio, muted, canAddCall, silenced.toSet())
     }
 
     private fun model(id: Long, call: Call): CallModel {
@@ -235,6 +256,8 @@ class CallStore(private val app: DialerApplication) {
             else -> Presentation.ALLOWED
         }
         val cause = details.disconnectCause
+        // The network's forwarding history, last hop last; an empty list when it didn't say from where
+        val forwardedFrom = details.extras?.getStringArrayList(Connection.EXTRA_LAST_FORWARDED_NUMBER)?.asReversed()
         return CallModel(
             id = id,
             phase = phase,
@@ -251,6 +274,8 @@ class CallStore(private val app: DialerApplication) {
             emergency = emergency[id] == true || details.hasProperty(Call.Details.PROPERTY_NETWORK_IDENTIFIED_EMERGENCY_CALL),
             end = if (phase == CallPhase.DISCONNECTED && cause != null) EndReason(cause.code, cause.label?.toString(), cause.description?.toString()) else null,
             waitingTones = if (phase == CallPhase.ACTIVE) waitingTones[id] else null,
+            forwarded = incoming && forwardedFrom != null,
+            forwardedFrom = forwardedFrom?.firstOrNull { it.isNotBlank() },
         )
     }
 
@@ -288,6 +313,42 @@ class CallStore(private val app: DialerApplication) {
     fun answer(id: Long) = live[id]?.answer(VideoProfile.STATE_AUDIO_ONLY)
 
     fun decline(id: Long) = live[id]?.reject(Call.REJECT_REASON_DECLINED)
+
+    /** The volume key silenced Telecom's ringer: the calls ringing now stop moving on the screen (SPEC §4.4). */
+    fun ringerSilenced() {
+        for ((id, call) in live) {
+            val state = call.details.state
+            if (state == Call.STATE_RINGING || state == Call.STATE_SIMULATED_RINGING) silenced += id
+        }
+        publish()
+    }
+
+    /**
+     * End and answer (SPEC §14.1, LOGIKA §6.3): [ending] is disconnected, and [ringing] answered once
+     * it is gone (answered at once, Telecom would hold it instead).
+     */
+    fun endAndAnswer(ringing: Long, ending: Long) {
+        val call = live[ending]
+        if (call == null) {
+            answer(ringing)
+            return
+        }
+        answerAfter = ringing to ending
+        call.disconnect()
+    }
+
+    private fun answerPending() {
+        val (ringing, ending) = answerAfter ?: return
+        val call = live[ringing]
+        if (call == null) {
+            answerAfter = null
+            return
+        }
+        val gone = live[ending]?.details?.state.let { it == null || it == Call.STATE_DISCONNECTED }
+        if (!gone) return
+        answerAfter = null
+        call.answer(VideoProfile.STATE_AUDIO_ONLY)
+    }
 
     /** End: a ringing call is declined, any other disconnected. */
     fun end(id: Long) {

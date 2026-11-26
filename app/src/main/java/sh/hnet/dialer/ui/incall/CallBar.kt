@@ -37,7 +37,8 @@ import sh.hnet.dialer.model.InCallScreen
 /**
  * The call bar (SPEC §3.4, board 10): while a call exists, over the navigation bar on every
  * destination – the caller, "In call, 02:14" or "On hold", and End. A tap goes back to the in-call
- * screen. Nothing without a call.
+ * screen. Nothing without a call. An emergency call no screen shows (LOGIKA D7) has it too, as the way
+ * back to its board, with End off: nothing in the app can end it.
  */
 @Composable
 fun CallBar(modifier: Modifier = Modifier) {
@@ -45,8 +46,12 @@ fun CallBar(modifier: Modifier = Modifier) {
     val app = context.applicationContext as DialerApplication
     val snapshot by app.calls.state.collectAsStateWithLifecycle()
     val book by app.contactBook.state.collectAsStateWithLifecycle()
+    val orphan by app.noScreen.orphan.collectAsStateWithLifecycle()
     val live = snapshot.live
-    val call = InCallScreen.primary(live) ?: return
+    // The call going on: a call ringing beside it pops up on its own and must not take End over (SPEC §14.1)
+    val call = InCallScreen.primary(live.filter { it.phase != CallPhase.RINGING }) ?: InCallScreen.primary(live)
+        ?: orphan?.let { InCallScreen.noScreen(it.since, it.number).call } ?: return
+    val board = call.id == InCallScreen.NO_SCREEN_ID
     val region = remember { app.contactSource.region() }
     val caller = remember(call.number, call.presentation, book) { Callers.of(context, call, book, region) }
     val name = if (live.size > 1) stringResource(R.string.label_call_bar_more, caller.name, live.size - 1) else caller.name
@@ -74,6 +79,7 @@ fun CallBar(modifier: Modifier = Modifier) {
             }
             FilledIconButton(
                 onClick = { app.calls.end(call.id) },
+                enabled = !board,
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
                 modifier = Modifier.size(48.dp),
             ) {

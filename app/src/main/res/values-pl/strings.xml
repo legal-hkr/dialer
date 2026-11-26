@@ -156,4 +156,17 @@
     <string name="label_unknown_caller">Nieznany numer</string>
     <string name="title_send_tones">Wysłać tony?</string>
     <string name="button_send">Wyślij</string>
+    <string name="title_system_dialer_disabled">Systemowa aplikacja telefonu jest wyłączona</string>
+    <string name="msg_system_dialer_disabled">Połączenia alarmowe zawsze obsługuje systemowa aplikacja telefonu. Gdy jest wyłączona, połączenie alarmowe nie ma ekranu rozmowy i nie da się go zakończyć na telefonie. Zakończyć je może tylko druga strona albo przycisk na słuchawkach.</string>
+    <string name="button_enable">Włącz</string>
+    <string name="label_channel_incoming">Połączenia przychodzące</string>
+    <string name="label_forwarded_from">Przekierowane z %1$s</string>
+    <string name="label_forwarded">Przekierowane połączenie</string>
+    <string name="label_call_waiting">Połączenie oczekujące, %1$s</string>
+    <string name="label_call_waiting_plain">Połączenie oczekujące</string>
+    <string name="label_in_call">W rozmowie, %1$s</string>
+    <string name="button_hold_and_answer">Wstrzymaj i odbierz</string>
+    <string name="button_end_and_answer">Zakończ i odbierz</string>
+    <string name="label_emergency_call">Połączenie alarmowe</string>
+    <string name="msg_no_call_screen">To połączenie nie ma ekranu rozmowy i nie da się go zakończyć na telefonie. Zakończyć je może druga strona albo przycisk na słuchawkach.</string>
 </resources>

@@ -159,4 +159,17 @@
     <string name="label_unknown_caller">Unknown caller</string>
     <string name="title_send_tones">Send tones?</string>
     <string name="button_send">Send</string>
+    <string name="title_system_dialer_disabled">The system phone app is disabled</string>
+    <string name="msg_system_dialer_disabled">Emergency calls are always handled by the system phone app. While it’s disabled, emergency calls have no call screen and can’t be ended on the phone. Only the other side or a headset button can end them.</string>
+    <string name="button_enable">Enable</string>
+    <string name="label_channel_incoming">Incoming calls</string>
+    <string name="label_forwarded_from">Forwarded from %1$s</string>
+    <string name="label_forwarded">Forwarded call</string>
+    <string name="label_call_waiting">Call waiting, %1$s</string>
+    <string name="label_call_waiting_plain">Call waiting</string>
+    <string name="label_in_call">In call, %1$s</string>
+    <string name="button_hold_and_answer">Hold and answer</string>
+    <string name="button_end_and_answer">End and answer</string>
+    <string name="label_emergency_call">Emergency call</string>
+    <string name="msg_no_call_screen">This call has no call screen and can’t be ended on the phone. The other side or a headset button can end it.</string>
 </resources>

@@ -12,7 +12,7 @@ data class TileState(val tile: Tile, val enabled: Boolean, val checked: Boolean)
 sealed interface StateLine {
     data object Dialing : StateLine
 
-    /** Incoming, until the incoming screen of 2b. */
+    /** Ringing here (the incoming screen and call waiting say it their own way). */
     data object Incoming : StateLine
 
     /** The running time from [since] (wall clock). */
@@ -24,8 +24,12 @@ sealed interface StateLine {
     data class Ended(val seconds: Long?) : StateLine
 }
 
-/** Which of the screen's layouts shows (2a: one call; incoming, two calls and conference come with 2b and 4a). */
-enum class Layout { CALL, INCOMING, FAILED }
+/**
+ * Which of the screen's layouts shows: one call (§13), a call ringing alone (§12.1), a call ringing
+ * while another goes on (§14.1), an emergency call (§14.4), a failed call (§10.3). Two calls and the
+ * conference come with 4a.
+ */
+enum class Layout { CALL, INCOMING, WAITING, EMERGENCY, FAILED }
 
 /**
  * The in-call screen for one moment (LOGIKA §6.1: a pure function of the calls).
@@ -33,8 +37,19 @@ enum class Layout { CALL, INCOMING, FAILED }
  * @param call The call the screen is about
  * @param endEnabled End can still be pressed
  * @param finishAfterMs The screen closes itself after this long (ended 1.5 s, failed 5 s); null while the call goes on
+ * @param other Call waiting: the call going on, shown above the ringing one
+ * @param holdAndAnswer Call waiting: the call going on can be held (else answering ends it, so only End and answer is offered)
  */
-data class InCallLayout(val call: CallModel, val layout: Layout, val state: StateLine, val tiles: List<TileState>, val endEnabled: Boolean, val finishAfterMs: Long?)
+data class InCallLayout(
+    val call: CallModel,
+    val layout: Layout,
+    val state: StateLine,
+    val tiles: List<TileState>,
+    val endEnabled: Boolean,
+    val finishAfterMs: Long?,
+    val other: CallModel? = null,
+    val holdAndAnswer: Boolean = false,
+)
 
 object InCallScreen {
     /** A normal end shows "Ended" this long before the screen closes (SPEC §13.3). */
@@ -81,7 +96,11 @@ object InCallScreen {
             val seconds = if (call.connectedAt > 0 && call.endedAt >= call.connectedAt) (call.endedAt - call.connectedAt) / 1000 else null
             return InCallLayout(
                 call,
-                if (failed) Layout.FAILED else Layout.CALL,
+                when {
+                    failed -> Layout.FAILED
+                    call.emergency -> Layout.EMERGENCY
+                    else -> Layout.CALL
+                },
                 StateLine.Ended(seconds),
                 tiles(call, audio, muted, canAddCall).map { it.copy(enabled = false) },
                 endEnabled = false,
@@ -97,14 +116,37 @@ object InCallScreen {
         }
         val ending = call.phase == CallPhase.DISCONNECTING
         val tiles = tiles(call, audio, muted, canAddCall).let { list -> if (ending) list.map { it.copy(enabled = false) } else list }
-        val layout = if (call.phase == CallPhase.RINGING) Layout.INCOMING else Layout.CALL
+        if (call.phase == CallPhase.RINGING) {
+            // The call going on while this one rings: the active one, else any other (held, being placed)
+            // A call already ending isn't one going on: the new call rings alone
+            val others = calls.filter { it.live && it.id != call.id && it.phase != CallPhase.RINGING && it.phase != CallPhase.DISCONNECTING }
+            val other = others.lastOrNull { it.phase == CallPhase.ACTIVE } ?: others.lastOrNull()
+                ?: return InCallLayout(call, Layout.INCOMING, state, tiles, endEnabled = true, finishAfterMs = null)
+            // One call to hold (a second held call is more than a phone line keeps)
+            val holdAndAnswer = others.size == 1 && (other.phase == CallPhase.HOLDING || other.canHold)
+            return InCallLayout(call, Layout.WAITING, state, tiles, endEnabled = true, finishAfterMs = null, other = other, holdAndAnswer = holdAndAnswer)
+        }
+        val layout = if (call.emergency) Layout.EMERGENCY else Layout.CALL
         return InCallLayout(call, layout, state, tiles, endEnabled = !ending, finishAfterMs = null)
     }
 
     /**
+     * An emergency call this app placed that runs with no screen (LOGIKA D7): the emergency layout
+     * with every control off (none can reach the call), the number and the time since [since].
+     */
+    fun noScreen(since: Long, number: String): InCallLayout {
+        val call = CallModel(NO_SCREEN_ID, CallPhase.ACTIVE, number, connectedAt = since, emergency = true)
+        val tiles = listOf(Tile.AUDIO, Tile.KEYPAD, Tile.MUTE).map { TileState(it, enabled = false, checked = false) }
+        return InCallLayout(call, Layout.EMERGENCY, StateLine.Running(since), tiles, endEnabled = false, finishAfterMs = null)
+    }
+
+    /** The id of the screenless call's stand-in, never one the store gives. */
+    const val NO_SCREEN_ID = -1L
+
+    /**
      * The tiles (SPEC §4.3, §13.3, §14.4): Mute, Keypad and the audio tile always (an emergency call has
-     * only these); Hold when the call can ever be held, Add call always. While dialing only the first
-     * three work.
+     * only these, as Speaker, Keypad, Mute); Hold when the call can ever be held, Add call always. While
+     * dialing only the first three work.
      */
     private fun tiles(call: CallModel, audio: AudioState, muted: Boolean, canAddCall: Boolean): List<TileState> {
         val connected = call.phase == CallPhase.ACTIVE || call.phase == CallPhase.HOLDING
@@ -113,7 +155,7 @@ object InCallScreen {
             TileState(Tile.KEYPAD, enabled = connected || call.phase == CallPhase.DIALING || call.phase == CallPhase.CONNECTING, checked = false),
             TileState(Tile.AUDIO, enabled = audio.routes.size > 1, checked = audio.checked),
         )
-        if (call.emergency) return list
+        if (call.emergency) return list.reversed()
         if (call.supportsHold || call.canHold || call.phase == CallPhase.HOLDING) {
             val holding = call.phase == CallPhase.HOLDING
             list += TileState(Tile.HOLD, enabled = holding || (call.phase == CallPhase.ACTIVE && call.canHold), checked = holding)

@@ -15,6 +15,7 @@ import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import java.util.Locale
+import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.model.DialAction
 
 /** How a request to call ended, for the keypad to answer. */
@@ -77,7 +78,15 @@ class Calling(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun perform(action: DialAction): CallOutcome = when (action) {
         // Nothing may hold an emergency call: whatever keeps this app from placing it, the system's phone app gets it
-        is DialAction.Emergency -> (if (canCall()) place(action.number) else CallOutcome.NEEDS_PERMISSION).let { if (it == CallOutcome.PLACED) it else anyDialer(action.number) }
+        is DialAction.Emergency -> (if (canCall()) place(action.number) else CallOutcome.NEEDS_PERMISSION).let {
+            if (it == CallOutcome.PLACED) {
+                // Watched in case it runs with no screen at all (LOGIKA D7)
+                (context.applicationContext as DialerApplication).noScreen.placed(action.number)
+                it
+            } else {
+                anyDialer(action.number)
+            }
+        }
         DialAction.DeviceInfo -> open(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
         DialAction.Regulatory -> open(Intent(Settings.ACTION_SHOW_REGULATORY_INFO))
         is DialAction.SecretCode -> try {
@@ -169,6 +178,12 @@ class Calling(private val context: Context) {
     private fun toSystemDialer(number: String): CallOutcome {
         val system = telecom.systemDialerPackage?.takeIf { it != context.packageName } ?: return CallOutcome.FAILED
         return open(Intent(Intent.ACTION_DIAL, Uri.fromParts(PhoneAccount.SCHEME_TEL, number, null)).setPackage(system))
+    }
+
+    /** The system's phone app's page in the system's settings, where it is enabled again (LOGIKA D6). */
+    fun openSystemDialerSettings(): CallOutcome {
+        val system = telecom.systemDialerPackage ?: return CallOutcome.FAILED
+        return open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", system, null)))
     }
 
     private fun open(intent: Intent): CallOutcome = try {

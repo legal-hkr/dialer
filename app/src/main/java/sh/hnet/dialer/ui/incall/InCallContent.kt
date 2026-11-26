@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -105,8 +106,11 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
     val snapshot by store.state.collectAsStateWithLifecycle()
     val book by app.contactBook.state.collectAsStateWithLifecycle()
     val settings by app.preferences.listSettings.collectAsStateWithLifecycle(ListSettings())
+    val orphan by app.noScreen.orphan.collectAsStateWithLifecycle()
     val finish by rememberUpdatedState(onFinish)
+    // The calls Telecom gave this app; else an emergency call it placed that no screen shows (LOGIKA D7)
     val layout = InCallScreen.of(snapshot.calls, snapshot.audio, snapshot.muted, snapshot.canAddCall)
+        ?: orphan?.let { InCallScreen.noScreen(it.since, it.number) }
     if (layout == null) {
         LaunchedEffect(Unit) { finish() }
         return
@@ -114,11 +118,15 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
     val call = layout.call
     val region = remember { app.contactSource.region() }
     val caller = remember(call.number, call.presentation, book) { Callers.of(context, call, book, region) }
+    val going = layout.other
+    val goingCaller = remember(going?.number, going?.presentation, book) { going?.let { Callers.of(context, it, book, region) } }
     var keypad by rememberSaveable(call.id) { mutableStateOf(false) }
-    // The tones sent in this call, shown again when the keypad comes back (SPEC §13.5)
-    var sent by rememberSaveable(call.id) { mutableStateOf("") }
+    // The tones sent in each call, shown again when the keypad comes back (SPEC §13.5), also after another call rang in between
+    val sentTones = remember { mutableStateMapOf<Long, String>() }
     // The system asked for the keypad (onBringToForeground with the dialpad)
-    LaunchedEffect(keypadRequests) { if (keypadRequests > 0 && layout.layout == Layout.CALL) keypad = true }
+    // The keypad belongs to a call going on (one call or an emergency call; never the board, whose call is out of reach)
+    val keypadFits = (layout.layout == Layout.CALL || layout.layout == Layout.EMERGENCY) && call.id != InCallScreen.NO_SCREEN_ID
+    LaunchedEffect(keypadRequests) { if (keypadRequests > 0 && keypadFits) keypad = true }
     // Touched since the call failed: the card stays (a touch during the call doesn't count)
     var touched by remember(call.id, layout.layout) { mutableStateOf(false) }
     // Done with an ended call: the app's snackbar told about a failure that closed by itself; the screen closes unless another call has taken it over
@@ -136,7 +144,7 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
         done(layout.layout == Layout.FAILED)
     }
     // Back hides the keypad, not the call (SPEC §13.5); on an ended call it closes at once (closed by the user: no snackbar, SPEC §10.3)
-    BackHandler(enabled = keypad) { keypad = false }
+    BackHandler(enabled = keypad && keypadFits) { keypad = false }
     BackHandler(enabled = !keypad && layout.finishAfterMs != null) { done(false) }
     // A wait (;) in the number: the rest of the tones go only when the user says so
     call.waitingTones?.let { tones -> WaitingTonesDialog(tones, onSend = { store.continueTones(call.id, true) }, onCancel = { store.continueTones(call.id, false) }) }
@@ -157,20 +165,34 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                 // The keypad is the call screen changing shape (owner, 26 Nov 2026): the panel and End stay, the caller folds into a row
                 val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
                 SharedTransitionLayout(Modifier.fillMaxSize().widthIn(max = 600.dp).statusBarsPadding().navigationBarsPadding()) {
-                    AnimatedContent(keypad && layout.layout == Layout.CALL, transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) }, label = "in-call keypad") { open ->
+                    AnimatedContent(keypad && keypadFits, transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) }, label = "in-call keypad") { open ->
                         val morph = Morph(this@SharedTransitionLayout, this@AnimatedContent)
-                        if (open) {
-                            InCallKeypad(layout, caller, snapshot.audio, sent, onSent = { sent += it }, onHide = { keypad = false }, store = store, morph = morph)
-                        } else {
-                            Column(Modifier.fillMaxSize()) {
-                                Hero(layout, caller, Modifier.weight(1f), morph)
+                        val silenced = call.id in snapshot.silenced
+                        when {
+                            open -> InCallKeypad(layout, caller, snapshot.audio, sentTones[call.id].orEmpty(), onSent = { sentTones[call.id] = sentTones[call.id].orEmpty() + it }, onHide = { keypad = false }, store = store, morph = morph)
+                            layout.layout == Layout.INCOMING -> IncomingScreen(layout, caller, silenced, region, onAnswer = { store.answer(call.id) }, onDecline = { store.decline(call.id) })
+                            layout.layout == Layout.WAITING && goingCaller != null -> WaitingScreen(
+                                layout,
+                                caller,
+                                goingCaller,
+                                silenced,
+                                // Telecom holds the call going on as it answers
+                                onHoldAndAnswer = { store.answer(call.id) },
+                                onEndAndAnswer = { layout.other?.let { store.endAndAnswer(call.id, it.id) } },
+                                onDecline = { store.decline(call.id) },
+                            )
+                            else -> Column(Modifier.fillMaxSize()) {
+                                when {
+                                    call.id == InCallScreen.NO_SCREEN_ID -> EmergencyHero(layout, Modifier.weight(1f)) { NoScreenNotice() }
+                                    layout.layout == Layout.EMERGENCY -> EmergencyHero(layout, Modifier.weight(1f))
+                                    else -> Hero(layout, caller, Modifier.weight(1f), morph)
+                                }
                                 when (layout.layout) {
                                     Layout.FAILED -> FailedPanel(call, onClose = { done(false) }, onCallAgain = {
                                         // With the SIM the failed call used; the card stays until the new call takes the screen over
                                         if (!store.callAgain(call)) done(false)
                                     })
-                                    Layout.INCOMING -> IncomingPanel(onAnswer = { store.answer(call.id) }, onDecline = { store.decline(call.id) })
-                                    Layout.CALL -> CallControlGrid(layout, snapshot.audio, snapshot.muted, store, onKeypad = { keypad = true }, onAddCall = { addCall(context) }, morph = morph)
+                                    else -> CallControlGrid(layout, snapshot.audio, snapshot.muted, store, onKeypad = { keypad = true }, onAddCall = { addCall(context) }, morph = morph)
                                 }
                             }
                         }
@@ -333,27 +355,6 @@ private fun WaitingTonesDialog(tones: String, onSend: () -> Unit, onCancel: () -
         dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.button_cancel)) } },
         confirmButton = { TextButton(onClick = onSend) { Text(stringResource(R.string.button_send)) } },
     )
-}
-
-/** A ringing call until 2b's incoming screen (slider, notification): Decline and Answer. */
-@Composable
-private fun IncomingPanel(onAnswer: () -> Unit, onDecline: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-        Button(
-            onClick = onDecline,
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-            modifier = Modifier.height(72.dp),
-        ) {
-            Icon(painterResource(R.drawable.ic_call_end_filled), contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.button_decline))
-        }
-        Button(onClick = onAnswer, modifier = Modifier.height(72.dp)) {
-            Icon(painterResource(R.drawable.ic_call), contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.button_answer))
-        }
-    }
 }
 
 /** Whether the call is one the keypad can send tones in. */

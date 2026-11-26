@@ -149,4 +149,8 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
     fun openAirplaneSettings() {
         if (calling.openAirplaneSettings() == CallOutcome.FAILED) events.trySend(CallEvent.PageMissing)
     }
+
+    fun openSystemDialerSettings() {
+        if (calling.openSystemDialerSettings() == CallOutcome.FAILED) events.trySend(CallEvent.PageMissing)
+    }
 }

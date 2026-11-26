@@ -58,7 +58,45 @@ class InCallScreenTest {
 
     @Test
     fun anEmergencyCallHasSpeakerKeypadAndMuteOnly() {
-        assertEquals(listOf(Tile.MUTE, Tile.KEYPAD, Tile.AUDIO), layout(call(CallPhase.ACTIVE, emergency = true)).tiles.map { it.tile })
+        val emergency = layout(call(CallPhase.ACTIVE, emergency = true))
+        assertEquals(Layout.EMERGENCY, emergency.layout)
+        assertEquals(listOf(Tile.AUDIO, Tile.KEYPAD, Tile.MUTE), emergency.tiles.map { it.tile })
+        // Its normal end stays in its own layout; a failure gets the card
+        assertEquals(Layout.EMERGENCY, layout(call(CallPhase.DISCONNECTED, emergency = true, end = EndReason(2, null, null))).layout)
+        assertEquals(Layout.FAILED, layout(call(CallPhase.DISCONNECTED, emergency = true, end = EndReason(1, "Error", null))).layout)
+    }
+
+    @Test
+    fun aCallRingingWhileAnotherGoesOnIsCallWaiting() {
+        val active = call(CallPhase.ACTIVE, id = 1)
+        val ringing = call(CallPhase.RINGING, id = 2)
+        val waiting = layout(active, ringing)
+        assertEquals(Layout.WAITING, waiting.layout)
+        assertEquals(2L, waiting.call.id)
+        assertEquals(1L, waiting.other?.id)
+        assertTrue(waiting.holdAndAnswer)
+        // A call that can't be held would end on answering: only End and answer
+        assertFalse(layout(call(CallPhase.ACTIVE, id = 1, hold = false), ringing).holdAndAnswer)
+        // One already held and one active: a second hold is more than the line keeps
+        val held = call(CallPhase.HOLDING, id = 3)
+        val two = layout(held, active, ringing)
+        assertEquals(1L, two.other?.id)
+        assertFalse(two.holdAndAnswer)
+        // A held call alone can stay held while the new one is answered
+        assertTrue(layout(held, ringing).holdAndAnswer)
+        // A call already ending is no call going on: the new one rings alone
+        assertEquals(Layout.INCOMING, layout(call(CallPhase.DISCONNECTING, id = 1), ringing).layout)
+    }
+
+    @Test
+    fun theBoardOfACallNoScreenShowsHasEveryControlOff() {
+        val board = InCallScreen.noScreen(since = 5_000, number = "112")
+        assertEquals(Layout.EMERGENCY, board.layout)
+        assertEquals(StateLine.Running(5_000), board.state)
+        assertEquals(listOf(Tile.AUDIO, Tile.KEYPAD, Tile.MUTE), board.tiles.map { it.tile })
+        assertTrue(board.tiles.none { it.enabled })
+        assertFalse(board.endEnabled)
+        assertNull(board.finishAfterMs)
     }
 
     @Test
@@ -108,6 +146,8 @@ class InCallScreenTest {
     @Test
     fun aRingingCallShowsTheIncomingLayout() {
         assertEquals(Layout.INCOMING, layout(call(CallPhase.RINGING)).layout)
+        // An ended call still on the screen is no call going on
+        assertEquals(Layout.INCOMING, layout(call(CallPhase.DISCONNECTED, id = 4, end = EndReason(3, null, null), endedAt = 9), call(CallPhase.RINGING, id = 5)).layout)
     }
 
     @Test

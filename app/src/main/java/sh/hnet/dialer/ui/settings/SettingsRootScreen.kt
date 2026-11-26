@@ -1,11 +1,21 @@
 package sh.hnet.dialer.ui.settings
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import sh.hnet.dialer.BuildConfig
 import sh.hnet.dialer.R
+import sh.hnet.dialer.phone.SystemDialer
+import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.components.SettingsGroup
+import sh.hnet.dialer.ui.components.SettingsGroupHeader
+import sh.hnet.dialer.ui.components.SystemDialerCard
 import sh.hnet.dialer.ui.components.SettingsNavigationRow
 import sh.hnet.dialer.ui.components.SettingsPage
 
@@ -19,13 +29,28 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenAppearance: () -> Unit, onOpenL
     val context = LocalContext.current
     val version = BuildConfig.VERSION_NAME.removePrefix("v")
     val language = appLanguages.firstOrNull { it.tag == currentLanguageTag(context) } ?: appLanguages.first()
+    val calls = LocalCalls.current
+    // Read again whenever Settings comes back (the user may have just enabled it)
+    var systemDialerOff by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        systemDialerOff = SystemDialer.unavailable(context)
+        onPauseOrDispose { }
+    }
     SettingsPage(title = stringResource(R.string.title_settings), onBack = onBack) {
         SettingsGroup {
             row { shapes ->
                 SettingsNavigationRow(shapes, R.drawable.ic_palette, stringResource(R.string.title_display), stringResource(R.string.desc_display), onClick = onOpenAppearance)
             }
         }
-        SettingsGroup(stringResource(R.string.title_settings_group_app)) {
+        // The system's phone app is off (LOGIKA D6): its card under the group's title
+        val appGroup = stringResource(R.string.title_settings_group_app)
+        if (systemDialerOff) {
+            Column {
+                SettingsGroupHeader(appGroup)
+                SystemDialerCard(onEnable = calls::openSystemDialerSettings)
+            }
+        }
+        SettingsGroup(appGroup.takeUnless { systemDialerOff }) {
             row { shapes ->
                 SettingsNavigationRow(shapes, R.drawable.ic_translate, stringResource(R.string.title_settings_language), stringResource(language.name), onClick = onOpenLanguage)
             }

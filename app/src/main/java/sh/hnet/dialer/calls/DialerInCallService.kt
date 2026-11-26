@@ -1,6 +1,7 @@
 package sh.hnet.dialer.calls
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
@@ -39,6 +40,9 @@ class DialerInCallService : InCallService() {
     private val app get() = application as DialerApplication
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var foreground = false
+
+    /** The id the call's notification is under now (ringing or ongoing); null with none. */
+    private var shownId: Int? = null
     private var proximity: PowerManager.WakeLock? = null
 
     override fun onCreate() {
@@ -51,15 +55,17 @@ class DialerInCallService : InCallService() {
         scope.launch {
             // The contacts are read while a call exists, for its name and avatar
             val region = app.contactSource.region()
-            combine(app.calls.state, app.contactBook.state, app.preferences.listSettings) { snapshot, book, settings ->
+            combine(app.calls.state, app.contactBook.state, app.preferences.listSettings, app.calls.screenShown) { snapshot, book, settings, shown ->
                 val call = InCallScreen.primary(snapshot.live)
                 // The screen goes dark at the ear while the sound is in the earpiece and the call is being placed or under way
                 val atEar = call != null && call.phase in setOf(CallPhase.CONNECTING, CallPhase.DIALING, CallPhase.ACTIVE) && snapshot.audio.current?.type == RouteType.EARPIECE
                 proximity(atEar)
                 // Only what the notification shows: the system drops updates past five a second, so nothing else may cause one
                 call?.let {
-                    val shown = it.copy(waitingTones = null, canMute = true, canHold = false, supportsHold = false, wifi = false, hd = false, emergency = false)
-                    Ongoing(shown, Callers.of(this@DialerInCallService, it, book, region), settings.avatarColors)
+                    val trimmed = it.copy(waitingTones = null, canMute = true, canHold = false, supportsHold = false, wifi = false, hd = false, emergency = false, forwarded = false, forwardedFrom = null)
+                    // A ringing call pops up only while its screen isn't in front
+                    val headsUp = it.phase == CallPhase.RINGING && !shown
+                    Ongoing(trimmed, Callers.of(this@DialerInCallService, it, book, region), settings.avatarColors, headsUp)
                 }
             }
                 .distinctUntilChanged()
@@ -69,7 +75,13 @@ class DialerInCallService : InCallService() {
                         return@collectLatest
                     }
                     // The avatar may be a photo read from the storage: off the main thread
-                    val notification = withContext(Dispatchers.IO) { CallNotifications.ongoing(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors) }
+                    val notification = withContext(Dispatchers.IO) {
+                        if (ongoing.call.phase == CallPhase.RINGING) {
+                            CallNotifications.incoming(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors, ongoing.headsUp)
+                        } else {
+                            CallNotifications.ongoing(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors)
+                        }
+                    }
                     showOngoing(notification, ongoing)
                 }
         }
@@ -90,26 +102,44 @@ class DialerInCallService : InCallService() {
     }
 
     /** What the ongoing notification shows; a change of anything else doesn't rebuild it. */
-    private data class Ongoing(val call: CallModel, val caller: Caller, val manyColors: Boolean)
+    private data class Ongoing(val call: CallModel, val caller: Caller, val manyColors: Boolean, val headsUp: Boolean)
 
+    /**
+     * The call's notification as the foreground service's: a ringing call under its own id, so it is
+     * posted anew whenever a call starts ringing – the system fires a full-screen intent only for a new
+     * notification, never for an update (call waiting turns the ongoing call's into the ringing one's).
+     */
     private suspend fun showOngoing(notification: Notification, ongoing: Ongoing) {
-        if (!foreground) {
+        val manager = getSystemService(NotificationManager::class.java)
+        val id = if (ongoing.call.phase == CallPhase.RINGING) CallNotifications.ID_INCOMING else CallNotifications.ID_ONGOING
+        // A new id, or the foreground start refused before: (again) as the foreground notification
+        if (id != shownId || !foreground) {
             try {
-                startForeground(CallNotifications.ID_ONGOING, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
+                startForeground(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
                 foreground = true
             } catch (_: RuntimeException) {
-                // Refused (the role lost meanwhile): the system takes a CallStyle only from a foreground service, so a plain notification
-                val plain = withContext(Dispatchers.IO) { CallNotifications.ongoing(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors, callStyle = false) }
+                // Refused (the role lost meanwhile): outside a foreground service the system takes a CallStyle only with a full-screen
+                // intent, which a ringing call has; an ongoing one gets a plain notification
+                val fallback = withContext(Dispatchers.IO) {
+                    if (ongoing.call.phase == CallPhase.RINGING) {
+                        CallNotifications.incoming(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors, headsUp = true)
+                    } else {
+                        CallNotifications.ongoing(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors, callStyle = false)
+                    }
+                }
                 try {
-                    getSystemService(NotificationManager::class.java).notify(CallNotifications.ID_ONGOING, plain)
+                    manager.notify(id, fallback)
                 } catch (_: RuntimeException) {
                     // Not even that: the call goes on, the in-call screen and the call bar still lead to it
                 }
             }
+            // The other id's notification is no longer the foreground one: gone
+            shownId?.takeIf { it != id }?.let(manager::cancel)
+            shownId = id
             return
         }
         try {
-            getSystemService(NotificationManager::class.java).notify(CallNotifications.ID_ONGOING, notification)
+            manager.notify(id, notification)
         } catch (_: RuntimeException) {
             // Never at the cost of the call
         }
@@ -120,7 +150,10 @@ class DialerInCallService : InCallService() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             foreground = false
         }
-        getSystemService(NotificationManager::class.java).cancel(CallNotifications.ID_ONGOING)
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.cancel(CallNotifications.ID_ONGOING)
+        manager.cancel(CallNotifications.ID_INCOMING)
+        shownId = null
     }
 
     // Held as long as the call is at the ear, which has no length to time out by; released when the route or the call changes and when the service goes
@@ -137,9 +170,27 @@ class DialerInCallService : InCallService() {
 
     override fun onCallAdded(call: Call) {
         val model = app.calls.added(call)
-        // Placed from anywhere (this app, another app, a link): the in-call screen opens; a ringing call too, until 2b's incoming screen
-        if (model.live) openScreen()
+        // Placed from anywhere (this app, another app, a link): the in-call screen opens. A ringing call opens it through its
+        // notification's full-screen intent (locked, screen off) or pops up over what the user is doing (SPEC §12.2) – unless
+        // the notification can't, which must never leave a ringing call with nothing to answer it on
+        if (model.live && (model.phase != CallPhase.RINGING || ringingNeedsScreen())) openScreen()
     }
+
+    /**
+     * A ringing call's notification can't reach the user: notifications or the incoming channel blocked
+     * or turned down (no heads-up, no full screen), or, on a locked or dark phone, the full-screen
+     * intent taken away (LOGIKA D3).
+     */
+    private fun ringingNeedsScreen(): Boolean {
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel = manager.getNotificationChannel(CallNotifications.CHANNEL_INCOMING)
+        if (!manager.areNotificationsEnabled() || channel == null || channel.importance < NotificationManager.IMPORTANCE_HIGH) return true
+        val away = !getSystemService(PowerManager::class.java).isInteractive || getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        return away && !manager.canUseFullScreenIntent()
+    }
+
+    /** A volume key silenced Telecom's ringer. */
+    override fun onSilenceRinger() = app.calls.ringerSilenced()
 
     override fun onCallRemoved(call: Call) = app.calls.removed(call)
 

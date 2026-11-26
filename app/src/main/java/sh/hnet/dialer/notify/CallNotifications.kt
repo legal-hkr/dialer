@@ -24,12 +24,20 @@ import sh.hnet.dialer.model.CallPhase
 import sh.hnet.dialer.ui.components.AVATAR_PALETTE
 import sh.hnet.dialer.ui.incall.InCallActivity
 
-/** The call notifications (SPEC §19): the channels, and the ongoing call's `CallStyle`. */
+/** The call notifications (SPEC §19): the channels, the incoming and the ongoing call's `CallStyle`. */
 object CallNotifications {
+    const val CHANNEL_INCOMING = "incoming"
     const val CHANNEL_ONGOING = "ongoing"
 
-    /** The ongoing call's notification, which is also the in-call service's foreground notification. */
+    /** The call's notification while the call the screen is about goes on; the in-call service's foreground notification. */
     const val ID_ONGOING = 1
+
+    /** The same while that call rings: its own id, so it is a new notification each time a call starts ringing. */
+    const val ID_INCOMING = 2
+
+    // Request codes of the notifications' activity intents: the screen, and Answer
+    private const val REQUEST_SCREEN = 0
+    private const val REQUEST_ANSWER = 1
 
     /** The channels the system's settings list (SPEC §19.1); each stage adds its own. */
     fun createChannels(context: Context) {
@@ -40,8 +48,51 @@ object CallNotifications {
             enableVibration(false)
             setShowBadge(false)
         }
-        manager.createNotificationChannel(ongoing)
+        // High, for the heads-up and the full screen; silent too, since Telecom rings and vibrates (the contact's ringtone, Do not disturb)
+        val incoming = NotificationChannel(CHANNEL_INCOMING, context.getString(R.string.label_channel_incoming), NotificationManager.IMPORTANCE_HIGH).apply {
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+        }
+        manager.createNotificationChannels(listOf(incoming, ongoing))
     }
+
+    /**
+     * A ringing call (SPEC §12.2, §19.2): `CallStyle.forIncomingCall` with the system's Answer and
+     * Decline. [headsUp] (the in-call screen isn't in front): on the high channel with the full-screen
+     * intent, which opens the incoming screen when the phone is locked or its screen off and pops up
+     * over another app otherwise; else on the quiet channel, where it only sits in the shade. Answer
+     * opens the screen and answers there (no trampoline through a receiver).
+     */
+    fun incoming(context: Context, call: CallModel, caller: Caller, manyColors: Boolean, headsUp: Boolean): Notification {
+        val answer = PendingIntent.getActivity(
+            context,
+            REQUEST_ANSWER,
+            Intent(context, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(InCallActivity.EXTRA_ANSWER, call.id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val decline = CallActionReceiver.pending(context, CallActionReceiver.ACTION_DECLINE, call.id)
+        val screen = screen(context)
+        val builder = Notification.Builder(context, if (headsUp) CHANNEL_INCOMING else CHANNEL_ONGOING)
+            .setSmallIcon(R.drawable.ic_call)
+            .setStyle(Notification.CallStyle.forIncomingCall(person(context, caller, manyColors), decline, answer))
+            .setContentText(context.getString(R.string.label_incoming_call))
+            .setContentIntent(screen)
+            .setCategory(Notification.CATEGORY_CALL)
+            .setOngoing(true)
+        if (headsUp) builder.setFullScreenIntent(screen, true)
+        return builder.build()
+    }
+
+    private fun person(context: Context, caller: Caller, manyColors: Boolean): Person = Person.Builder()
+        .setName(caller.name)
+        .setIcon(avatar(context, caller, manyColors)?.let(Icon::createWithBitmap))
+        .setImportant(true)
+        .build()
+
+    /** The in-call screen, as it is. */
+    private fun screen(context: Context): PendingIntent =
+        PendingIntent.getActivity(context, REQUEST_SCREEN, Intent(context, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
 
     /**
      * The ongoing call (SPEC §19.2): the person, the running time, "Ongoing call" or "On hold"; our
@@ -50,12 +101,8 @@ object CallNotifications {
      * accepts outside a foreground service (it refuses a `CallStyle` there).
      */
     fun ongoing(context: Context, call: CallModel, caller: Caller, manyColors: Boolean, callStyle: Boolean = true): Notification {
-        val person = Person.Builder()
-            .setName(caller.name)
-            .setIcon(avatar(context, caller, manyColors)?.let(Icon::createWithBitmap))
-            .setImportant(true)
-            .build()
-        val open = PendingIntent.getActivity(context, 0, Intent(context, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        val person = person(context, caller, manyColors)
+        val open = screen(context)
         val connected = call.phase == CallPhase.ACTIVE || call.phase == CallPhase.HOLDING
         val text = context.getString(
             when (call.phase) {

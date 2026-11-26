@@ -6,6 +6,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import sh.hnet.dialer.calls.CallStore
 import sh.hnet.dialer.calls.Calling
+import sh.hnet.dialer.calls.NoScreenWatch
 import sh.hnet.dialer.data.ContactBook
 import sh.hnet.dialer.data.ContactSource
 import sh.hnet.dialer.model.NumberInput
@@ -27,6 +28,9 @@ class DialerApplication : Application() {
 
     /** The calls Telecom gave the in-call service (LOGIKA §6.1). */
     val calls: CallStore by lazy { CallStore(this) }
+
+    /** An emergency call this app placed that no screen shows (LOGIKA D7). */
+    val noScreen: NoScreenWatch by lazy { NoScreenWatch(this) }
 
     /** The keypad's number, kept for the process (SPEC §3.1): it survives switching destinations and leaving the app for a moment. */
     val keypadNumber = MutableStateFlow(NumberInput())

@@ -37,6 +37,8 @@ data class EndReason(val code: Int, val label: String?, val description: String?
  * @param canHold The call can be held now
  * @param emergency An emergency number, or one the network identified as such (LOGIKA §6.8)
  * @param waitingTones The digits after a wait (`;`) in the number, which Telephony sends only once the user agrees; null when nothing waits
+ * @param forwarded An incoming call the network forwarded to this phone
+ * @param forwardedFrom The number it was forwarded from, when the network gave it
  */
 data class CallModel(
     val id: Long,
@@ -54,6 +56,8 @@ data class CallModel(
     val emergency: Boolean = false,
     val end: EndReason? = null,
     val waitingTones: String? = null,
+    val forwarded: Boolean = false,
+    val forwardedFrom: String? = null,
 ) {
     val live: Boolean get() = phase != CallPhase.DISCONNECTED
 }

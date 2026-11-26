@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <!-- The ongoing call notification; the dialer role grants it -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A ringing call opens the incoming screen over the lock screen and a dark screen (SPEC §12.1); the dialer role doesn't grant it (LOGIKA §6.7 point 6) -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- The proximity sensor turns the screen off at the ear (LOGIKA §6.5) -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -31,6 +33,10 @@
         <intent>
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="smsto" />
+        </intent>
+        <!-- Every app Telecom could give a call to, the system's phone app among them: whether it is enabled (LOGIKA D6) -->
+        <intent>
+            <action android:name="android.telecom.InCallService" />
         </intent>
         <!-- Favorites' Open Contacts: the family's Contacts first -->
         <package android:name="sh.hnet.contacts" />
@@ -104,7 +110,7 @@
             </intent-filter>
         </service>
 
-        <!-- The ongoing call notification's Speaker and Hang up -->
+        <!-- The call notification's Speaker, Hang up and Decline -->
         <receiver
             android:name=".calls.CallActionReceiver"
             android:exported="false" />
