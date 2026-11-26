@@ -1,5 +1,6 @@
 package sh.hnet.dialer.ui.people
 
+import android.content.res.Resources
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -19,8 +20,10 @@ import sh.hnet.dialer.model.PhoneEntry
  * app names itself.
  */
 @Composable
-fun typeLabel(type: Int, label: String?): String {
-    val resources = LocalResources.current
+fun typeLabel(type: Int, label: String?): String = typeLabel(LocalResources.current, type, label)
+
+/** [typeLabel] outside a composition (the call notification). */
+fun typeLabel(resources: Resources, type: Int, label: String?): String {
     if (type == 0) return label.orEmpty()
     val ours = when (type) {
         Phone.TYPE_MOBILE -> R.string.label_type_phone_mobile
@@ -33,7 +36,7 @@ fun typeLabel(type: Int, label: String?): String {
         Phone.TYPE_OTHER -> R.string.label_type_phone_other
         else -> null
     }
-    return if (ours != null) stringResource(ours) else Phone.getTypeLabel(resources, type, label).toString()
+    return if (ours != null) resources.getString(ours) else Phone.getTypeLabel(resources, type, label).toString()
 }
 
 @Composable

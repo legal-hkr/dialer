@@ -4,9 +4,12 @@ import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import sh.hnet.dialer.calls.CallStore
+import sh.hnet.dialer.calls.Calling
 import sh.hnet.dialer.data.ContactBook
 import sh.hnet.dialer.data.ContactSource
 import sh.hnet.dialer.model.NumberInput
+import sh.hnet.dialer.notify.CallNotifications
 
 class DialerApplication : Application() {
     /** Work that outlives a screen; lives as long as the process. */
@@ -19,6 +22,17 @@ class DialerApplication : Application() {
     /** The contacts for every destination, read once (LOGIKA §7). */
     val contactBook: ContactBook by lazy { ContactBook(contactSource, preferences, appScope) }
 
+    /** Placing calls and the phone's facts (emergency numbers, the voicemail number). */
+    val calling: Calling by lazy { Calling(this) }
+
+    /** The calls Telecom gave the in-call service (LOGIKA §6.1). */
+    val calls: CallStore by lazy { CallStore(this) }
+
     /** The keypad's number, kept for the process (SPEC §3.1): it survives switching destinations and leaving the app for a moment. */
     val keypadNumber = MutableStateFlow(NumberInput())
+
+    override fun onCreate() {
+        super.onCreate()
+        CallNotifications.createChannels(this)
+    }
 }

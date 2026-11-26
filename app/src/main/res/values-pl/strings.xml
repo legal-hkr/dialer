@@ -121,4 +121,39 @@
     <string name="label_avatar_colors_many">Różne</string>
     <string name="label_avatar_colors_theme">Tylko z motywu</string>
     <string name="msg_contacts_app_missing">Brak aplikacji do obsługi kontaktów.</string>
+
+    <!-- Ekran rozmowy, pasek rozmowy i powiadomienie rozmowy w toku (etap 2a, SPEC §25) -->
+    <string name="label_state_dialing">Wybieranie…</string>
+    <string name="label_state_on_hold">Wstrzymane</string>
+    <string name="label_state_ending">Kończenie…</string>
+    <string name="label_state_ended">Zakończono, %1$s</string>
+    <string name="label_state_ended_plain">Zakończono</string>
+    <string name="label_incoming_call">Połączenie przychodzące</string>
+    <string name="button_answer">Odbierz</string>
+    <string name="button_decline">Odrzuć</string>
+    <string name="button_mute">Wycisz</string>
+    <string name="button_keypad">Klawiatura</string>
+    <string name="button_speaker">Głośnik</string>
+    <string name="button_hold">Wstrzymaj</string>
+    <string name="button_add_call">Dodaj połączenie</string>
+    <string name="label_route_phone">Telefon</string>
+    <string name="label_route_speaker">Głośnik</string>
+    <string name="label_route_wired">Słuchawki przewodowe</string>
+    <string name="label_tones_sent">Wysłane tony</string>
+    <string name="content_description_hide_keypad">Ukryj klawiaturę</string>
+    <string name="content_description_end_call">Rozłącz</string>
+    <string name="label_call_bar">W rozmowie, %1$s</string>
+    <string name="label_call_bar_on_hold">Wstrzymane</string>
+    <string name="label_call_bar_more">%1$s (+%2$d)</string>
+    <string name="content_description_return_to_call">Wróć do rozmowy</string>
+    <string name="title_call_failed">Połączenie nieudane</string>
+    <string name="button_call_again">Zadzwoń ponownie</string>
+    <string name="msg_call_failed_reason">Połączenie nieudane: %1$s.</string>
+    <string name="button_show">Pokaż</string>
+    <string name="label_channel_ongoing">Rozmowa w toku</string>
+    <string name="label_hidden_number">Numer ukryty</string>
+    <string name="label_payphone">Telefon publiczny</string>
+    <string name="label_unknown_caller">Nieznany numer</string>
+    <string name="title_send_tones">Wysłać tony?</string>
+    <string name="button_send">Wyślij</string>
 </resources>

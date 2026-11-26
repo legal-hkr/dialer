@@ -122,4 +122,41 @@
     <string name="label_avatar_colors_many">Varied</string>
     <string name="label_avatar_colors_theme">Theme only</string>
     <string name="msg_contacts_app_missing">No contacts app is installed.</string>
+
+    <!-- The in-call screen, the call bar and the ongoing call notification (stage 2a, SPEC §25) -->
+    <string name="label_state_dialing">Dialing…</string>
+    <string name="label_state_on_hold">On hold</string>
+    <string name="label_state_ending">Ending…</string>
+    <string name="label_state_ended">Ended, %1$s</string>
+    <string name="label_state_ended_plain">Ended</string>
+    <string name="label_incoming_call">Incoming call</string>
+    <string name="button_answer">Answer</string>
+    <string name="button_decline">Decline</string>
+    <string name="button_mute">Mute</string>
+    <string name="button_keypad">Keypad</string>
+    <string name="button_speaker">Speaker</string>
+    <string name="button_hold">Hold</string>
+    <string name="button_add_call">Add call</string>
+    <string name="label_route_phone">Phone</string>
+    <string name="label_route_speaker">Speaker</string>
+    <string name="label_route_wired">Wired headset</string>
+    <string name="label_tones_sent">Sent tones</string>
+    <string name="content_description_hide_keypad">Hide keypad</string>
+    <string name="content_description_end_call">End call</string>
+    <string name="label_mark_wifi" translatable="false">Wi-Fi</string>
+    <string name="label_mark_hd" translatable="false">HD</string>
+    <string name="label_call_bar">In call, %1$s</string>
+    <string name="label_call_bar_on_hold">On hold</string>
+    <string name="label_call_bar_more">%1$s (+%2$d)</string>
+    <string name="content_description_return_to_call">Return to call</string>
+    <string name="title_call_failed">Call failed</string>
+    <string name="button_call_again">Call again</string>
+    <string name="msg_call_failed_reason">Call failed: %1$s.</string>
+    <string name="button_show">Show</string>
+    <string name="label_channel_ongoing">Ongoing call</string>
+    <string name="label_hidden_number">Private number</string>
+    <string name="label_payphone">Payphone</string>
+    <string name="label_unknown_caller">Unknown caller</string>
+    <string name="title_send_tones">Send tones?</string>
+    <string name="button_send">Send</string>
 </resources>

@@ -9,6 +9,13 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- Favorites, Contacts, search, T9 and the person page read the system's contacts; nothing is written (stage 1b) -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- The in-call service keeps the ongoing call notification as a foreground service of type phoneCall, which needs the dialer role (stage 2a, LOGIKA §6.7 point 5) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <!-- The ongoing call notification; the dialer role grants it -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The proximity sensor turns the screen off at the ear (LOGIKA §6.5) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <uses-feature
         android:name="android.hardware.telephony"
@@ -70,6 +77,37 @@
                 <data android:mimeType="vnd.android.cursor.dir/calls" />
             </intent-filter>
         </activity>
+
+        <!-- The in-call screen: its own task over whatever was open and over the lock screen; gone from Recents when the call ends -->
+        <activity
+            android:name=".ui.incall.InCallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="sh.hnet.dialer.incall"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:screenOrientation="portrait"
+            tools:ignore="DiscouragedApi,LockedOrientationActivity" />
+
+        <!-- The in-call UI Telecom binds while this app is the default phone app; ringing stays Telecom's (no IN_CALL_SERVICE_RINGING) -->
+        <service
+            android:name=".calls.DialerInCallService"
+            android:exported="true"
+            android:foregroundServiceType="phoneCall"
+            android:permission="android.permission.BIND_INCALL_SERVICE">
+            <meta-data
+                android:name="android.telecom.IN_CALL_SERVICE_UI"
+                android:value="true" />
+            <intent-filter>
+                <action android:name="android.telecom.InCallService" />
+            </intent-filter>
+        </service>
+
+        <!-- The ongoing call notification's Speaker and Hang up -->
+        <receiver
+            android:name=".calls.CallActionReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

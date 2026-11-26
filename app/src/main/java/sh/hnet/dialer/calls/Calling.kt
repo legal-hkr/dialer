@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.CallLog
 import android.provider.Settings
 import android.telecom.PhoneAccount
+import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import java.util.Locale
@@ -123,6 +124,19 @@ class Calling(private val context: Context) {
 
     /** Where airplane mode is turned off: the Internet panel (with the switch), else the airplane mode page. */
     fun openAirplaneSettings(): CallOutcome = open(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)).takeIf { it != CallOutcome.FAILED } ?: open(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS))
+
+    /** Call again after a failure (SPEC §10.3): [number] with the SIM the failed call used, when known. */
+    @SuppressLint("MissingPermission")
+    fun placeWith(number: String, account: PhoneAccountHandle?): CallOutcome = try {
+        val extras = Bundle()
+        if (account != null) extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, account)
+        telecom.placeCall(Uri.fromParts(PhoneAccount.SCHEME_TEL, number, null), extras)
+        CallOutcome.PLACED
+    } catch (_: SecurityException) {
+        CallOutcome.NEEDS_PERMISSION
+    } catch (_: UnsupportedOperationException) {
+        CallOutcome.FAILED
+    }
 
     @SuppressLint("MissingPermission")
     private fun place(number: String, outcome: CallOutcome = CallOutcome.PLACED): CallOutcome = placeUri(Uri.fromParts(PhoneAccount.SCHEME_TEL, number, null), outcome)

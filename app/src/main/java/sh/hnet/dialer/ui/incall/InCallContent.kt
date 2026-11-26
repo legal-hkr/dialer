@@ -1,0 +1,363 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
+package sh.hnet.dialer.ui.incall
+
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import sh.hnet.dialer.DialerApplication
+import sh.hnet.dialer.MainActivity
+import sh.hnet.dialer.R
+import sh.hnet.dialer.calls.CallStore
+import sh.hnet.dialer.calls.Caller
+import sh.hnet.dialer.calls.Callers
+import sh.hnet.dialer.model.CallModel
+import sh.hnet.dialer.model.CallPhase
+import sh.hnet.dialer.model.InCallLayout
+import sh.hnet.dialer.model.InCallScreen
+import sh.hnet.dialer.model.Layout
+import sh.hnet.dialer.model.ListSettings
+import sh.hnet.dialer.model.Presentation
+import sh.hnet.dialer.model.StateLine
+import sh.hnet.dialer.model.Tile
+import sh.hnet.dialer.ui.components.Avatar
+import sh.hnet.dialer.ui.components.LocalAvatarColors
+import sh.hnet.dialer.ui.components.ProblemCard
+
+/** Tabular figures, so the running time doesn't jiggle (SPEC §13.1). */
+internal fun TextStyle.tabular() = copy(fontFeatureSettings = "tnum")
+
+/**
+ * The in-call screen (SPEC §13, board 07): the caller over the control panel, the in-call keypad in
+ * its place, the end and the failed call's card (§10.3). [onFinish] closes the activity once there is
+ * nothing left to show.
+ */
+@Composable
+fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
+    val context = LocalContext.current
+    val app = context.applicationContext as DialerApplication
+    val store = app.calls
+    val snapshot by store.state.collectAsStateWithLifecycle()
+    val book by app.contactBook.state.collectAsStateWithLifecycle()
+    val settings by app.preferences.listSettings.collectAsStateWithLifecycle(ListSettings())
+    val finish by rememberUpdatedState(onFinish)
+    val layout = InCallScreen.of(snapshot.calls, snapshot.audio, snapshot.muted, snapshot.canAddCall)
+    if (layout == null) {
+        LaunchedEffect(Unit) { finish() }
+        return
+    }
+    val call = layout.call
+    val region = remember { app.contactSource.region() }
+    val caller = remember(call.number, call.presentation, book) { Callers.of(context, call, book, region) }
+    var keypad by rememberSaveable(call.id) { mutableStateOf(false) }
+    // The tones sent in this call, shown again when the keypad comes back (SPEC §13.5)
+    var sent by rememberSaveable(call.id) { mutableStateOf("") }
+    // The system asked for the keypad (onBringToForeground with the dialpad)
+    LaunchedEffect(keypadRequests) { if (keypadRequests > 0 && layout.layout == Layout.CALL) keypad = true }
+    // Touched since the call failed: the card stays (a touch during the call doesn't count)
+    var touched by remember(call.id, layout.layout) { mutableStateOf(false) }
+    // Done with an ended call: the app's snackbar told about a failure that closed by itself; the screen closes unless another call has taken it over
+    val done: (Boolean) -> Unit = { notice ->
+        if (notice) store.failure.value = CallStore.FailureNotice(call, System.currentTimeMillis(), store.accountOf(call.id))
+        store.dismiss(call.id)
+        if (store.state.value.live.isEmpty()) finish()
+    }
+
+    // The end (SPEC §13.3, §10.3): the screen closes after a moment; a failed call's card stays while it is being looked at
+    LaunchedEffect(call.id, layout.finishAfterMs, touched && layout.layout == Layout.FAILED) {
+        val after = layout.finishAfterMs ?: return@LaunchedEffect
+        if (touched && layout.layout == Layout.FAILED) return@LaunchedEffect
+        delay(after)
+        done(layout.layout == Layout.FAILED)
+    }
+    // Back hides the keypad, not the call (SPEC §13.5); on an ended call it closes at once (closed by the user: no snackbar, SPEC §10.3)
+    BackHandler(enabled = keypad) { keypad = false }
+    BackHandler(enabled = !keypad && layout.finishAfterMs != null) { done(false) }
+    // A wait (;) in the number: the rest of the tones go only when the user says so
+    call.waitingTones?.let { tones -> WaitingTonesDialog(tones, onSend = { store.continueTones(call.id, true) }, onCancel = { store.continueTones(call.id, false) }) }
+
+    Surface(
+        Modifier.fillMaxSize().pointerInput(call.id, layout.layout) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                touched = true
+                // A failed call's card being read stays until the user closes it
+                if (layout.layout == Layout.FAILED) store.keepEnded(call.id)
+            }
+        },
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        CompositionLocalProvider(LocalAvatarColors provides settings.avatarColors) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                // The keypad is the call screen changing shape (owner, 26 Nov 2026): the panel and End stay, the caller folds into a row
+                val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+                SharedTransitionLayout(Modifier.fillMaxSize().widthIn(max = 600.dp).statusBarsPadding().navigationBarsPadding()) {
+                    AnimatedContent(keypad && layout.layout == Layout.CALL, transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) }, label = "in-call keypad") { open ->
+                        val morph = Morph(this@SharedTransitionLayout, this@AnimatedContent)
+                        if (open) {
+                            InCallKeypad(layout, caller, snapshot.audio, sent, onSent = { sent += it }, onHide = { keypad = false }, store = store, morph = morph)
+                        } else {
+                            Column(Modifier.fillMaxSize()) {
+                                Hero(layout, caller, Modifier.weight(1f), morph)
+                                when (layout.layout) {
+                                    Layout.FAILED -> FailedPanel(call, onClose = { done(false) }, onCallAgain = {
+                                        // With the SIM the failed call used; the card stays until the new call takes the screen over
+                                        if (!store.callAgain(call)) done(false)
+                                    })
+                                    Layout.INCOMING -> IncomingPanel(onAnswer = { store.answer(call.id) }, onDecline = { store.decline(call.id) })
+                                    Layout.CALL -> CallControlGrid(layout, snapshot.audio, snapshot.muted, store, onKeypad = { keypad = true }, onAddCall = { addCall(context) }, morph = morph)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Add call (SPEC §13.4): the app's Keypad over the call; on the lock screen only after unlocking. */
+private fun addCall(context: Context) {
+    val open = { context.startActivity(Intent(Intent.ACTION_DIAL).setClass(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    val keyguard = context.getSystemService(KeyguardManager::class.java)
+    val activity = context as? Activity
+    if (keyguard.isKeyguardLocked && activity != null) {
+        keyguard.requestDismissKeyguard(activity, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() = open()
+        })
+    } else {
+        open()
+    }
+}
+
+/**
+ * The caller (SPEC §13.1, §4.4): the avatar on Cookie12, the name, the type and number (or an unknown
+ * number's place), the state line and the marks.
+ */
+@Composable
+private fun Hero(layout: InCallLayout, caller: Caller, modifier: Modifier, morph: Morph?) {
+    val call = layout.call
+    Column(modifier.fillMaxWidth().padding(top = 20.dp, start = 24.dp, end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(176.dp).clip(MaterialShapes.Cookie12Sided.toShape()).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Box(Modifier.morph(morph, MORPH_AVATAR, scale = true)) { CallerAvatar(call, caller, 144.dp) }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(caller.name, style = MaterialTheme.typography.headlineLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.morph(morph, MORPH_NAME, scale = true))
+        caller.detail?.let {
+            Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        }
+        Spacer(Modifier.height(8.dp))
+        StateText(layout.state, MaterialTheme.typography.titleLarge, modifier = Modifier.morph(morph, MORPH_STATE, scale = true))
+        Marks(call, Modifier.padding(top = 8.dp))
+    }
+}
+
+/** The caller's avatar: the contact's (SPEC §4.5), else the neutral one with what is known of the number. */
+@Composable
+internal fun CallerAvatar(call: CallModel, caller: Caller, size: Dp) {
+    val contact = caller.contact
+    if (contact != null) {
+        val row = contact.row
+        Avatar(row.name, row.lookupKey, row.photo, size, initials = row.initials, large = row.largePhoto)
+        return
+    }
+    val icon = when (call.presentation) {
+        Presentation.RESTRICTED -> R.drawable.ic_visibility_off
+        Presentation.PAYPHONE -> R.drawable.ic_call
+        else -> R.drawable.ic_person
+    }
+    Box(Modifier.size(size).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(size / 2))
+    }
+}
+
+/** The state line (SPEC §13.3): the running time, or what the call is doing. */
+@Composable
+internal fun StateText(state: StateLine, style: TextStyle, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        when (state) {
+            StateLine.Dialing -> {
+                LoadingIndicator(Modifier.size(20.dp))
+                Text(stringResource(R.string.label_state_dialing), style = style, color = color)
+            }
+            StateLine.Incoming -> Text(stringResource(R.string.label_incoming_call), style = style, color = color)
+            is StateLine.Running -> Text(InCallScreen.time(runningSeconds(state.since)), style = style.tabular(), color = color)
+            StateLine.OnHold -> {
+                Icon(painterResource(R.drawable.ic_pause), contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+                Text(stringResource(R.string.label_state_on_hold), style = style, color = color)
+            }
+            StateLine.Ending -> Text(stringResource(R.string.label_state_ending), style = style, color = color)
+            is StateLine.Ended -> Text(
+                state.seconds?.let { stringResource(R.string.label_state_ended, InCallScreen.time(it)) } ?: stringResource(R.string.label_state_ended_plain),
+                style = style.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Seconds since [since], ticking once a second. */
+@Composable
+internal fun runningSeconds(since: Long): Long {
+    val now by produceState(System.currentTimeMillis(), since) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(1_000 - value % 1_000)
+        }
+    }
+    return if (since > 0) (now - since) / 1000 else 0
+}
+
+/** The marks (SPEC §13.2): Wi-Fi calling and HD; VoLTE is the norm and not shown. RTT comes with stage 6. */
+@Composable
+internal fun Marks(call: CallModel, modifier: Modifier = Modifier) {
+    if (!call.wifi && !call.hd) return
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (call.wifi) Mark(R.drawable.ic_wifi_calling, stringResource(R.string.label_mark_wifi))
+        if (call.hd) Mark(null, stringResource(R.string.label_mark_hd))
+    }
+}
+
+@Composable
+private fun Mark(icon: Int?, text: String) {
+    Row(
+        Modifier.height(24.dp).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        icon?.let { Icon(painterResource(it), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp)) }
+        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * A failed call (SPEC §10.3, board 05): the system's label and description in the problem card in
+ * place of the controls, then Close and Call again (the same number, the same SIM).
+ */
+@Composable
+private fun FailedPanel(call: CallModel, onClose: () -> Unit, onCallAgain: () -> Unit) {
+    val end = call.end
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        ProblemCard(
+            R.drawable.ic_phone_disabled,
+            end?.label?.takeIf { it.isNotBlank() } ?: stringResource(R.string.title_call_failed),
+            end?.description.orEmpty(),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            FilledTonalButton(onClick = onClose) { Text(stringResource(R.string.button_close)) }
+            if (!call.number.isNullOrBlank()) {
+                Button(onClick = onCallAgain) {
+                    Icon(painterResource(R.drawable.ic_call), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.button_call_again))
+                }
+            }
+        }
+    }
+}
+
+/** The tones after a wait (`;`) in the number (LOGIKA §6.3): sent or dropped by the user's word, as AOSP asks. */
+@Composable
+private fun WaitingTonesDialog(tones: String, onSend: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        // Back or outside: the tones are dropped and End is in reach again
+        onDismissRequest = onCancel,
+        icon = { Icon(painterResource(R.drawable.ic_dialpad), contentDescription = null) },
+        title = { Text(stringResource(R.string.title_send_tones)) },
+        text = { Text(tones, style = MaterialTheme.typography.headlineSmall.tabular()) },
+        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.button_cancel)) } },
+        confirmButton = { TextButton(onClick = onSend) { Text(stringResource(R.string.button_send)) } },
+    )
+}
+
+/** A ringing call until 2b's incoming screen (slider, notification): Decline and Answer. */
+@Composable
+private fun IncomingPanel(onAnswer: () -> Unit, onDecline: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Button(
+            onClick = onDecline,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+            modifier = Modifier.height(72.dp),
+        ) {
+            Icon(painterResource(R.drawable.ic_call_end_filled), contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.button_decline))
+        }
+        Button(onClick = onAnswer, modifier = Modifier.height(72.dp)) {
+            Icon(painterResource(R.drawable.ic_call), contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.button_answer))
+        }
+    }
+}
+
+/** Whether the call is one the keypad can send tones in. */
+internal val CallModel.takesTones: Boolean get() = phase == CallPhase.ACTIVE || phase == CallPhase.DIALING
+
+/** The call's tiles in [layout] by kind, for the grid and the keypad's bottom row. */
+internal fun InCallLayout.tile(tile: Tile) = tiles.firstOrNull { it.tile == tile }

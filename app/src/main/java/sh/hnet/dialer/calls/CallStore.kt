@@ -1,0 +1,360 @@
+package sh.hnet.dialer.calls
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.os.OutcomeReceiver
+import android.telecom.Call
+import android.telecom.CallEndpoint
+import android.telecom.CallEndpointException
+import android.telecom.InCallService
+import android.telecom.PhoneAccountHandle
+import android.telecom.PhoneAccountSuggestion
+import android.telecom.TelecomManager
+import android.telecom.VideoProfile
+import android.telephony.CarrierConfigManager
+import android.telephony.TelephonyManager
+import java.util.IdentityHashMap
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import sh.hnet.dialer.DialerApplication
+import sh.hnet.dialer.model.AudioRoute
+import sh.hnet.dialer.model.AudioState
+import sh.hnet.dialer.model.CallModel
+import sh.hnet.dialer.model.CallPhase
+import sh.hnet.dialer.model.EndReason
+import sh.hnet.dialer.model.Presentation
+import sh.hnet.dialer.model.RouteType
+
+/**
+ * The calls as the app sees them (LOGIKA §6.1), one for the process: what [DialerInCallService] hears
+ * from Telecom, turned into [CallModel]s for the in-call screen, the call bar and the notification,
+ * and the commands they give back. A call that ended stays (as ended) until its screen is done with
+ * it ([dismiss]). Everything runs on the main thread.
+ */
+class CallStore(private val app: DialerApplication) {
+
+    /**
+     * @param calls The live calls in the order they came, then the ended ones still shown
+     * @param canAddCall Telecom allows another call now (Add call)
+     */
+    data class Snapshot(val calls: List<CallModel> = emptyList(), val audio: AudioState = AudioState(), val muted: Boolean = false, val canAddCall: Boolean = false) {
+        val live: List<CallModel> get() = calls.filter { it.live }
+    }
+
+    /** A failed call whose card closed by itself (SPEC §10.3): the app's snackbar offers it again, if the user is in the app; [account] for Call again. */
+    data class FailureNotice(val call: CallModel, val at: Long, val account: PhoneAccountHandle?)
+
+    private val main = Handler(Looper.getMainLooper())
+    private val _state = MutableStateFlow(Snapshot())
+    val state: StateFlow<Snapshot> = _state.asStateFlow()
+
+    val failure = MutableStateFlow<FailureNotice?>(null)
+
+    private var service: InCallService? = null
+    private var nextId = 1L
+    private val ids = IdentityHashMap<Call, Long>()
+    private val live = LinkedHashMap<Long, Call>()
+    private val ended = LinkedHashMap<Long, CallModel>()
+    private val emergency = HashMap<Long, Boolean>()
+    private val endedAt = HashMap<Long, Long>()
+    private val accounts = HashMap<Long, PhoneAccountHandle>()
+    private val hdShown = HashMap<PhoneAccountHandle, Boolean>()
+    private var endpoints = emptyMap<String, CallEndpoint>()
+    private var audio = AudioState()
+    private var muted = false
+    private var canAddCall = false
+
+    private val callback = object : Call.Callback() {
+        override fun onStateChanged(call: Call, state: Int) = changed(call)
+        override fun onDetailsChanged(call: Call, details: Call.Details) = changed(call)
+
+        // A wait (`;`) in the number: the rest goes only once the user agrees (the screen asks)
+        override fun onPostDialWait(call: Call, remainingPostDialSequence: String) {
+            val id = ids[call] ?: return
+            waitingTones[id] = remainingPostDialSequence
+            publish()
+        }
+    }
+
+    private val waitingTones = HashMap<Long, String>()
+
+    fun attach(service: InCallService) {
+        this.service = service
+    }
+
+    /**
+     * Telecom unbinds when no call is left, or when it hands the calls to another in-call screen (the
+     * system dialer for an emergency call, LOGIKA §6.7; a car): nothing live is ours any more, and
+     * nothing of the audio, mute or account state may carry over to the next binding (Telecom doesn't
+     * repeat the mute state when it binds).
+     */
+    fun detach(service: InCallService) {
+        if (this.service !== service) return
+        this.service = null
+        for ((id, call) in live) {
+            call.unregisterCallback(callback)
+            emergency.remove(id)
+            endedAt.remove(id)
+            accounts.remove(id)
+            waitingTones.remove(id)
+        }
+        live.clear()
+        ids.clear()
+        endpoints = emptyMap()
+        audio = AudioState()
+        muted = false
+        canAddCall = false
+        publish()
+    }
+
+    fun added(call: Call): CallModel {
+        val id = nextId++
+        ids[call] = id
+        live[id] = call
+        call.details.accountHandle?.let { accounts[id] = it }
+        val number = call.details.handle?.schemeSpecificPart
+        val outgoing = call.details.callDirection == Call.Details.DIRECTION_OUTGOING
+        emergency[id] = outgoing && !number.isNullOrBlank() && app.calling.isEmergency(number)
+        call.registerCallback(callback, main)
+        // The binding hears only changes of it, from Telecom's starting "yes": read, never assumed
+        service?.let { canAddCall = it.canAddCall() }
+        selectAccountIfAsked(call)
+        // The failed call this one calls again leaves the screen in the same update
+        replacing?.let {
+            replacing = null
+            main.removeCallbacks(replaceTimeout)
+            forget(it)
+        }
+        publish()
+        return model(id, call)
+    }
+
+    fun removed(call: Call) {
+        val id = ids.remove(call) ?: return
+        call.unregisterCallback(callback)
+        live.remove(id)
+        waitingTones.remove(id)
+        // The last word on it: shown as ended until its screen is done (a safety net drops it after a minute)
+        val last = model(id, call).let { if (it.phase == CallPhase.DISCONNECTED) it else it.copy(phase = CallPhase.DISCONNECTED, endedAt = System.currentTimeMillis()) }
+        ended[id] = last
+        val drop = Runnable { dismiss(id) }
+        safetyDrops[id] = drop
+        main.postDelayed(drop, KEEP_ENDED_MS)
+        publish()
+    }
+
+    /** The screen is done with an ended call. */
+    fun dismiss(id: Long) {
+        if (forget(id)) publish()
+    }
+
+    private fun forget(id: Long): Boolean {
+        if (ended.remove(id) == null) return false
+        safetyDrops.remove(id)?.let(main::removeCallbacks)
+        emergency.remove(id)
+        endedAt.remove(id)
+        accounts.remove(id)
+        return true
+    }
+
+    /** A failed call's card the user is reading: not dropped by the safety net (Close, Back or Call again end it). */
+    fun keepEnded(id: Long) {
+        safetyDrops.remove(id)?.let(main::removeCallbacks)
+    }
+
+    /** The safety net's pending drops of ended calls, by call. */
+    private val safetyDrops = HashMap<Long, Runnable>()
+
+    fun endpointsChanged(available: List<CallEndpoint>) {
+        endpoints = available.associateBy { it.identifier.toString() }
+        audio = AudioState(available.map(::route), audio.current?.takeIf { current -> available.any { it.identifier.toString() == current.key } })
+        publish()
+    }
+
+    fun endpointChanged(endpoint: CallEndpoint) {
+        audio = audio.copy(current = route(endpoint))
+        publish()
+    }
+
+    fun muteChanged(on: Boolean) {
+        muted = on
+        publish()
+    }
+
+    fun canAddCallChanged(can: Boolean) {
+        canAddCall = can
+        publish()
+    }
+
+    private fun changed(call: Call) {
+        val id = ids[call] ?: return
+        if (call.details.state == Call.STATE_DISCONNECTED) endedAt.putIfAbsent(id, System.currentTimeMillis())
+        selectAccountIfAsked(call)
+        publish()
+    }
+
+    /**
+     * Telecom asks for an account (several SIMs and no default, LOGIKA §5): until the SIM sheet of 4b,
+     * the first of its suggestions (which list every account it offers) is taken. Never with one SIM
+     * (the owner's).
+     */
+    private fun selectAccountIfAsked(call: Call) {
+        if (call.details.state != Call.STATE_SELECT_PHONE_ACCOUNT) return
+        val suggestions = call.details.intentExtras?.getParcelableArrayList(Call.EXTRA_SUGGESTED_PHONE_ACCOUNTS, PhoneAccountSuggestion::class.java)
+        val account = suggestions?.firstOrNull()?.phoneAccountHandle
+        // Nothing to call with: ended rather than left waiting for a choice nobody can make
+        if (account != null) call.phoneAccountSelected(account, false) else call.disconnect()
+    }
+
+    private fun publish() {
+        val models = live.map { (id, call) -> model(id, call) } + ended.values.filter { it.id !in live }
+        _state.value = Snapshot(models, audio, muted, canAddCall)
+    }
+
+    private fun model(id: Long, call: Call): CallModel {
+        val details = call.details
+        val incoming = details.callDirection == Call.Details.DIRECTION_INCOMING
+        val phase = when (details.state) {
+            Call.STATE_DIALING -> CallPhase.DIALING
+            Call.STATE_RINGING, Call.STATE_SIMULATED_RINGING -> CallPhase.RINGING
+            // A call a screening app is listening to: ringing to the user if it hasn't been answered yet
+            Call.STATE_AUDIO_PROCESSING -> if (incoming && details.connectTimeMillis == 0L) CallPhase.RINGING else CallPhase.ACTIVE
+            Call.STATE_ACTIVE -> CallPhase.ACTIVE
+            Call.STATE_HOLDING -> CallPhase.HOLDING
+            Call.STATE_DISCONNECTING -> CallPhase.DISCONNECTING
+            Call.STATE_DISCONNECTED -> CallPhase.DISCONNECTED
+            else -> CallPhase.CONNECTING
+        }
+        val presentation = when (details.handlePresentation) {
+            TelecomManager.PRESENTATION_RESTRICTED -> Presentation.RESTRICTED
+            TelecomManager.PRESENTATION_PAYPHONE -> Presentation.PAYPHONE
+            TelecomManager.PRESENTATION_UNKNOWN, TelecomManager.PRESENTATION_UNAVAILABLE -> Presentation.UNKNOWN
+            else -> Presentation.ALLOWED
+        }
+        val cause = details.disconnectCause
+        return CallModel(
+            id = id,
+            phase = phase,
+            number = details.handle?.schemeSpecificPart,
+            presentation = presentation,
+            incoming = incoming,
+            connectedAt = details.connectTimeMillis.coerceAtLeast(0),
+            endedAt = endedAt[id] ?: 0,
+            supportsHold = details.can(Call.Details.CAPABILITY_SUPPORT_HOLD),
+            canHold = details.can(Call.Details.CAPABILITY_HOLD),
+            canMute = details.can(Call.Details.CAPABILITY_MUTE),
+            wifi = details.hasProperty(Call.Details.PROPERTY_WIFI),
+            hd = details.hasProperty(Call.Details.PROPERTY_HIGH_DEF_AUDIO) && hdShown(details.accountHandle),
+            emergency = emergency[id] == true || details.hasProperty(Call.Details.PROPERTY_NETWORK_IDENTIFIED_EMERGENCY_CALL),
+            end = if (phase == CallPhase.DISCONNECTED && cause != null) EndReason(cause.code, cause.label?.toString(), cause.description?.toString()) else null,
+            waitingTones = if (phase == CallPhase.ACTIVE) waitingTones[id] else null,
+        )
+    }
+
+    /** Whether the carrier lets the HD mark show (SPEC §13.2: `KEY_DISPLAY_HD_AUDIO_PROPERTY_BOOL`); read once per account. */
+    private fun hdShown(account: PhoneAccountHandle?): Boolean {
+        account ?: return false
+        // Read with the Phone permissions (the dialer role brings them); without them the platform's default, shown
+        if (app.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return true
+        return hdShown.getOrPut(account) {
+            try {
+                val telephony = app.getSystemService(TelephonyManager::class.java)
+                val config = app.getSystemService(CarrierConfigManager::class.java)
+                val subId = telephony.getSubscriptionId(account)
+                config.getConfigForSubId(subId, CarrierConfigManager.KEY_DISPLAY_HD_AUDIO_PROPERTY_BOOL).getBoolean(CarrierConfigManager.KEY_DISPLAY_HD_AUDIO_PROPERTY_BOOL, true)
+            } catch (_: RuntimeException) {
+                // No telephony or no permission: the platform's default, shown
+                true
+            }
+        }
+    }
+
+    private fun route(endpoint: CallEndpoint): AudioRoute {
+        val type = when (endpoint.endpointType) {
+            CallEndpoint.TYPE_EARPIECE -> RouteType.EARPIECE
+            CallEndpoint.TYPE_SPEAKER -> RouteType.SPEAKER
+            CallEndpoint.TYPE_WIRED_HEADSET -> RouteType.WIRED
+            CallEndpoint.TYPE_BLUETOOTH -> RouteType.BLUETOOTH
+            else -> RouteType.STREAMING
+        }
+        return AudioRoute(endpoint.identifier.toString(), type, endpoint.endpointName.toString())
+    }
+
+    // Commands from the screen, the call bar and the notification
+
+    fun answer(id: Long) = live[id]?.answer(VideoProfile.STATE_AUDIO_ONLY)
+
+    fun decline(id: Long) = live[id]?.reject(Call.REJECT_REASON_DECLINED)
+
+    /** End: a ringing call is declined, any other disconnected. */
+    fun end(id: Long) {
+        val call = live[id] ?: return
+        val ringing = call.details.state == Call.STATE_RINGING || call.details.state == Call.STATE_SIMULATED_RINGING
+        if (ringing) call.reject(Call.REJECT_REASON_DECLINED) else call.disconnect()
+    }
+
+    /** The waiting tones: sent ([send]) or dropped. */
+    fun continueTones(id: Long, send: Boolean) {
+        waitingTones.remove(id)
+        live[id]?.postDialContinue(send)
+        publish()
+    }
+
+    fun hold(id: Long, on: Boolean) {
+        val call = live[id] ?: return
+        if (on) call.hold() else call.unhold()
+    }
+
+    fun dtmfDown(id: Long, key: Char) = live[id]?.playDtmfTone(key)
+
+    fun dtmfUp(id: Long) = live[id]?.stopDtmfTone()
+
+    fun setMuted(on: Boolean) = service?.setMuted(on)
+
+    fun selectRoute(key: String) {
+        val endpoint = endpoints[key] ?: return
+        service?.requestCallEndpointChange(endpoint, app.mainExecutor, object : OutcomeReceiver<Void, CallEndpointException> {
+            override fun onResult(result: Void?) = Unit
+
+            // Refused (the device went away meanwhile): the route stays as Telecom reports it
+            override fun onError(error: CallEndpointException) = Unit
+        })
+    }
+
+    fun toggleSpeaker() {
+        audio.toggleTarget()?.let { selectRoute(it.key) }
+    }
+
+    /** Call again (SPEC §10.3): the same number with the same SIM. */
+    /**
+     * Calls again; true when the call went to Telecom. The failed call stays on the screen until the
+     * new one arrives and takes its place (or [PLACING_MS] passes), so the screen neither goes blank
+     * nor closes in between.
+     */
+    fun callAgain(call: CallModel, account: PhoneAccountHandle? = accountOf(call.id)): Boolean {
+        val number = call.number?.takeIf { it.isNotBlank() } ?: return false
+        if (app.calling.placeWith(number, account) != CallOutcome.PLACED) return false
+        replacing = call.id
+        main.removeCallbacks(replaceTimeout)
+        main.postDelayed(replaceTimeout, PLACING_MS)
+        return true
+    }
+
+    /** The ended call a call placed again will replace on the screen. */
+    private var replacing: Long? = null
+    private val replaceTimeout = Runnable { replacing?.let { replacing = null; dismiss(it) } }
+
+    /** The SIM a call used, while the store still holds the call. */
+    fun accountOf(id: Long): PhoneAccountHandle? = accounts[id]
+
+    private companion object {
+        /** An ended call no screen showed is dropped after this long, so an old card doesn't come back over a held call later. */
+        const val KEEP_ENDED_MS = 10_000L
+
+        /** How long the screen waits for a call placed again to arrive. */
+        const val PLACING_MS = 3_000L
+    }
+}

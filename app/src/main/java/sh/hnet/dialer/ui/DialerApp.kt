@@ -62,6 +62,7 @@ import kotlinx.coroutines.launch
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
 import sh.hnet.dialer.about.WhatsNew
+import sh.hnet.dialer.calls.CallStore
 import sh.hnet.dialer.model.ContactRow
 import sh.hnet.dialer.model.ListSettings
 import sh.hnet.dialer.model.NumberInput
@@ -70,6 +71,8 @@ import sh.hnet.dialer.ui.calls.CallViewModel
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.calls.showMessage
 import sh.hnet.dialer.ui.components.LocalAvatarColors
+import sh.hnet.dialer.ui.incall.CallBar
+import sh.hnet.dialer.ui.incall.FailedCallDialog
 import sh.hnet.dialer.ui.keypad.KeypadScreen
 import sh.hnet.dialer.ui.people.ContactsScreen
 import sh.hnet.dialer.ui.people.FavoritesScreen
@@ -131,6 +134,21 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
     }
 
     val snackbars = remember { SnackbarHostState() }
+    // A failed call whose card closed by itself while the user was in the app (SPEC §10.3): said once, with Show
+    val failure by app.calls.failure.collectAsStateWithLifecycle()
+    var failedCall by remember { mutableStateOf<CallStore.FailureNotice?>(null) }
+    val failedReason = stringResource(R.string.msg_call_failed_reason)
+    val show = stringResource(R.string.button_show)
+    LaunchedEffect(failure) {
+        val notice = failure ?: return@LaunchedEffect
+        app.calls.failure.value = null
+        val label = notice.call.end?.label?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        // Only just now: not when the app is opened later
+        if (System.currentTimeMillis() - notice.at > FAILURE_FRESH_MS) return@LaunchedEffect
+        snackbars.currentSnackbarData?.dismiss()
+        if (snackbars.showSnackbar(failedReason.format(label.trimEnd('.')), actionLabel = show, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) failedCall = notice
+    }
+    failedCall?.let { notice -> FailedCallDialog(notice.call, onDismiss = { failedCall = null }, onCallAgain = { failedCall = null; app.calls.callAgain(notice.call, notice.account) }) }
     // After an update, once: "Updated to x.y.z" with What's new (as ComfyChair)
     val updatedTo = stringResource(R.string.whats_new_updated_snackbar)
     val whatsNew = stringResource(R.string.whats_new_title)
@@ -212,15 +230,19 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                         Tab.KEYPAD -> KeypadScreen(snackbars, messageScope = scope, onOpenSearch = openT9Results, onOpenPerson = openPerson)
                                     }
                                 }
-                                ShortNavigationBar(Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } }) {
-                                    Tab.entries.forEach { item ->
-                                        val selected = item == tab
-                                        ShortNavigationBarItem(
-                                            selected = selected,
-                                            onClick = { select(item) },
-                                            icon = { Icon(painterResource(if (selected) item.selectedIcon else item.icon), contentDescription = null) },
-                                            label = { Text(stringResource(item.label), maxLines = 1) },
-                                        )
+                                // The call bar over the navigation bar while a call exists (SPEC §3.4); snackbars stay above both
+                                Column(Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } }) {
+                                    CallBar()
+                                    ShortNavigationBar {
+                                        Tab.entries.forEach { item ->
+                                            val selected = item == tab
+                                            ShortNavigationBarItem(
+                                                selected = selected,
+                                                onClick = { select(item) },
+                                                icon = { Icon(painterResource(if (selected) item.selectedIcon else item.icon), contentDescription = null) },
+                                                label = { Text(stringResource(item.label), maxLines = 1) },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -278,3 +300,6 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
         }
     }
 }
+
+/** A failure notice older than this is not shown (the user came back to the app later). */
+private const val FAILURE_FRESH_MS = 10_000L
