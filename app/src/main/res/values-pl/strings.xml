@@ -37,4 +37,37 @@
     </plurals>
     <string name="whats_new_updated_snackbar">Zaktualizowano do wersji %1$s</string>
     <string name="msg_in_development">W budowie.</string>
+    <!-- Destinations and the keypad (stage 1a, SPEC §25.1–§25.4) -->
+    <string name="label_nav_favorites">Ulubione</string>
+    <string name="label_nav_recents">Ostatnie</string>
+    <string name="label_nav_contacts">Kontakty</string>
+    <string name="label_nav_keypad">Klawiatura</string>
+    <string name="content_description_call">Zadzwoń</string>
+    <string name="button_message">Wiadomość</string>
+    <string name="button_open_settings">Otwórz ustawienia</string>
+    <string name="button_add_to_contacts">Dodaj do kontaktów</string>
+    <string name="msg_no_contacts_app">Brak aplikacji do obsługi kontaktów. Aby dodawać kontakty, zainstaluj taką aplikację.</string>
+    <string name="content_description_backspace">Usuń</string>
+    <string name="content_description_voicemail_key">Poczta głosowa</string>
+    <string name="label_emergency_number">Numer alarmowy</string>
+    <string name="button_emergency_call">Połączenie alarmowe</string>
+    <string name="button_insert">Wstaw</string>
+    <string name="menu_pause">Pauza (2 s)</string>
+    <string name="menu_wait">Czekanie</string>
+    <string name="menu_paste">Wklej</string>
+    <string name="msg_type_number">Wpisz numer, aby zadzwonić.</string>
+    <string name="msg_sending_code">Wysyłanie kodu…</string>
+    <string name="title_no_service">Brak sieci</string>
+    <string name="msg_emergency_only">Dostępne są tylko połączenia alarmowe.</string>
+    <string name="title_airplane_mode">Tryb samolotowy</string>
+    <string name="msg_airplane_wifi">Połączenia przez Wi-Fi są dostępne.</string>
+    <string name="msg_airplane_off">Aby dzwonić, wyłącz tryb samolotowy.</string>
+    <string name="title_no_sim">Brak karty SIM</string>
+    <string name="title_sim_locked">Karta SIM zablokowana</string>
+    <string name="msg_sim_locked">Odblokuj ją kodem PIN na ekranie blokady.</string>
+    <string name="title_no_voicemail_number">Nie ustawiono numeru poczty głosowej</string>
+    <string name="msg_no_voicemail_number">Dodaj go w ustawieniach poczty głosowej.</string>
+    <string name="msg_emergency_not_placed">Nie udało się wykonać połączenia alarmowego. Zadzwoń z systemowej aplikacji telefonu.</string>
+    <string name="msg_system_page_missing">Ta strona ustawień systemu jest niedostępna.</string>
+    <string name="msg_call_not_placed">Nie udało się zadzwonić.</string>
 </resources>

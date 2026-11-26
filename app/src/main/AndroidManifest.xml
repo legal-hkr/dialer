@@ -2,7 +2,28 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Privacy: no permissions yet. Each one is added with the stage that needs it and listed in CLAUDE.md. -->
+    <!-- Privacy: each permission comes with the stage that needs it and is listed in CLAUDE.md and tools/sign-release.sh. -->
+    <!-- Placing calls through Telecom (the dialer role brings it too, stage 2) -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- The voicemail number for a long press on 1; with CALL_PHONE one dialog of the Phone group -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
+
+    <queries>
+        <!-- An emergency number this app can't place goes to another phone app's keypad -->
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
+        <!-- Message on the keypad only when an app sends SMS -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+    </queries>
 
     <application
         android:name=".DialerApplication"
@@ -25,6 +46,24 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- The dial action and tel: links open the Keypad with the number, not calling it (also what the dialer role requires) -->
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tel" />
+            </intent-filter>
+            <!-- "Show the call history" (a missed-call notification of the system, other apps) opens Recents -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.dir/calls" />
             </intent-filter>
         </activity>
     </application>

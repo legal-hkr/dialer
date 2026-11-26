@@ -1,0 +1,29 @@
+package sh.hnet.dialer.phone
+
+/** The state of the phone's SIM card as the keypad cares about it. */
+enum class SimCard { READY, ABSENT, LOCKED, OTHER }
+
+/**
+ * What the phone can call through right now, from public signals only (LOGIKA §3, the `:diag` readings of 26 Nov 2026).
+ *
+ * @param inService The cellular network gives voice service
+ * @param wifiCalling The carrier's tunnel over Wi-Fi is registered (the `wlan`/`iwlan` registration Wi-Fi calling uses); the IMS registration itself is not readable by apps
+ */
+data class PhoneSignals(val airplaneMode: Boolean, val sim: SimCard, val inService: Boolean, val wifiCalling: Boolean)
+
+/** A problem card over the keypad (SPEC §11); calling stays possible under every one of them, as emergency numbers must pass. */
+enum class PhoneProblem { NO_SIM, SIM_LOCKED, AIRPLANE_WIFI_CALLING, AIRPLANE, NO_SERVICE }
+
+object PhoneProblems {
+    /**
+     * The one card to show, in this order: no SIM, SIM locked, airplane mode (with or without Wi-Fi
+     * calling), no service. None while calls can go out normally, including over Wi-Fi alone.
+     */
+    fun of(signals: PhoneSignals): PhoneProblem? = when {
+        signals.sim == SimCard.ABSENT -> PhoneProblem.NO_SIM
+        signals.sim == SimCard.LOCKED -> PhoneProblem.SIM_LOCKED
+        signals.airplaneMode -> if (signals.wifiCalling) PhoneProblem.AIRPLANE_WIFI_CALLING else PhoneProblem.AIRPLANE
+        !signals.inService && !signals.wifiCalling -> PhoneProblem.NO_SERVICE
+        else -> null
+    }
+}

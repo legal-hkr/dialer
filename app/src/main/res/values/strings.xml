@@ -38,4 +38,37 @@
     </plurals>
     <string name="whats_new_updated_snackbar">Updated to %1$s</string>
     <string name="msg_in_development">In development.</string>
+    <!-- Destinations and the keypad (stage 1a, SPEC §25.1–§25.4) -->
+    <string name="label_nav_favorites">Favorites</string>
+    <string name="label_nav_recents">Recents</string>
+    <string name="label_nav_contacts">Contacts</string>
+    <string name="label_nav_keypad">Keypad</string>
+    <string name="content_description_call">Call</string>
+    <string name="button_message">Message</string>
+    <string name="button_open_settings">Open settings</string>
+    <string name="button_add_to_contacts">Add to contacts</string>
+    <string name="msg_no_contacts_app">No contacts app is installed. Install one to add contacts.</string>
+    <string name="content_description_backspace">Delete</string>
+    <string name="content_description_voicemail_key">Voicemail</string>
+    <string name="label_emergency_number">Emergency number</string>
+    <string name="button_emergency_call">Emergency call</string>
+    <string name="button_insert">Insert</string>
+    <string name="menu_pause">Pause (2 s)</string>
+    <string name="menu_wait">Wait</string>
+    <string name="menu_paste">Paste</string>
+    <string name="msg_type_number">Type a number to call.</string>
+    <string name="msg_sending_code">Sending code…</string>
+    <string name="title_no_service">No service</string>
+    <string name="msg_emergency_only">Only emergency calls are available.</string>
+    <string name="title_airplane_mode">Airplane mode</string>
+    <string name="msg_airplane_wifi">Wi-Fi calling is available.</string>
+    <string name="msg_airplane_off">Turn off airplane mode to make calls.</string>
+    <string name="title_no_sim">No SIM card</string>
+    <string name="title_sim_locked">SIM card locked</string>
+    <string name="msg_sim_locked">Unlock it with the PIN on the lock screen.</string>
+    <string name="title_no_voicemail_number">Voicemail number not set</string>
+    <string name="msg_no_voicemail_number">Set it in the voicemail settings.</string>
+    <string name="msg_emergency_not_placed">The emergency call couldn’t be placed. Call from the system phone app.</string>
+    <string name="msg_system_page_missing">This page of the system settings isn’t available.</string>
+    <string name="msg_call_not_placed">The call couldn’t be placed.</string>
 </resources>

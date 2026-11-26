@@ -3,10 +3,15 @@ package sh.hnet.dialer
 import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import sh.hnet.dialer.model.NumberInput
 
 class DialerApplication : Application() {
     /** Work that outlives a screen; lives as long as the process. */
     val appScope = CoroutineScope(SupervisorJob())
 
     val preferences: Preferences by lazy { Preferences(this) }
+
+    /** The keypad's number, kept for the process (SPEC §3.1): it survives switching destinations and leaving the app for a moment. */
+    val keypadNumber = MutableStateFlow(NumberInput())
 }
