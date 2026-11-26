@@ -1,5 +1,7 @@
 package sh.hnet.dialer.model
 
+import java.util.Locale
+
 /**
  * The keypad's number as typed (SPEC §5.2): the characters without formatting and the cursor among
  * them, so formatting never moves the cursor. [cursorPlaced] is true once the user has tapped the
@@ -57,13 +59,60 @@ data class NumberInput(val text: String = "", val cursor: Int = 0, val cursorPla
             // Post-dial digits come after a pause, unless they start with their own pause or wait
             val separator = if (postDial.isEmpty() || postDial.first() in "pPwW,;") "" else ","
             val number = (listOf(segments.first()) + segments.drop(1).filter { '=' !in it }).joinToString(";") + separator + postDial
-            // p and w are a pause and a wait only after a digit or another pause: in a vanity number (1-800-FLOWERS) they are letters
+            return of(pausesAndWaits(number))
+        }
+
+        /** p and w are a pause and a wait only after a digit or another pause: in a vanity number (1-800-FLOWERS) they are letters. */
+        private fun pausesAndWaits(number: String): String {
             val mapped = StringBuilder()
             number.forEach { c ->
                 val afterDigit = mapped.lastOrNull()?.let { it.isDigit() || it == ',' || it == ';' } == true
                 mapped.append(if (afterDigit && c in "pP") ',' else if (afterDigit && c in "wW") ';' else c)
             }
-            return of(mapped.toString())
+            return mapped.toString()
+        }
+
+        /** Words that mark an extension in a stored number ("18 ext. 123", Polish "18 wew. 12"): a pause before its digits. */
+        private val EXTENSION_WORDS = setOf("x", "ext", "extension", "wew")
+
+        /**
+         * A number stored in a contact, to call or to put on the keypad: unlike pasted text (SPEC §5.2),
+         * its letters mean something, decided per run of letters. A lone `p` or `w` after a digit is a
+         * pause or a wait (as in `tel:`); an extension word after a digit and before digits ("x", "ext.",
+         * "wew.") a pause; any other run of letters the keys they are on (1-800-FLOWERS is 1-800-3569377,
+         * as Telecom itself converts them).
+         */
+        fun ofStored(number: String): NumberInput {
+            val text = StringBuilder()
+            var i = 0
+            while (i < number.length) {
+                val c = number[i]
+                if (!c.isLetter()) {
+                    text.append(c)
+                    i++
+                    continue
+                }
+                var end = i
+                while (end < number.length && number[end].isLetter()) end++
+                val run = number.substring(i, end)
+                // A dot closing the word ("ext.", "wew.") goes with it
+                val afterRun = if (end < number.length && number[end] == '.') end + 1 else end
+                val before = number.substring(0, i).trimEnd().lastOrNull()
+                val afterDigit = before != null && (before.isDigit() || before == ',' || before == ';')
+                val digitNext = number.substring(afterRun).trimStart().firstOrNull()?.isDigit() == true
+                val word = run.lowercase(Locale.ROOT)
+                when {
+                    afterDigit && word == "p" -> text.append(',')
+                    afterDigit && word == "w" -> text.append(';')
+                    afterDigit && digitNext && word in EXTENSION_WORDS -> {
+                        text.append(',')
+                        end = afterRun
+                    }
+                    else -> run.forEach { letter -> text.append(T9.key(letter) ?: letter) }
+                }
+                i = end
+            }
+            return of(text.toString())
         }
     }
 }

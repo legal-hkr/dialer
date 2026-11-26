@@ -14,10 +14,18 @@ enum class Tab(@param:StringRes val label: Int, @param:DrawableRes val icon: Int
     KEYPAD(R.string.label_nav_keypad, R.drawable.ic_dialpad, R.drawable.ic_dialpad),
 }
 
-/** One back stack: the destinations (with the navigation bar) at the root, Settings and their pages over it. */
+/** One back stack: the destinations (with the navigation bar) at the root, Search, the person page, Settings and their pages over it. */
 @Serializable
 sealed interface Screen : NavKey {
     @Serializable data object Home : Screen
+
+    /** Search (SPEC §9), opened from a destination's bar, or from T9's "All (n)" with the typed digits ([t9]: matched as on the keypad until edited). */
+    @Serializable data class Search(val query: String = "", val t9: Boolean = false) : Screen
+
+    /** A person's page (SPEC §7.2), by the lookup key that follows the contact through syncs and joins. */
+    @Serializable data class Person(val lookupKey: String, val id: Long) : Screen
+
+    @Serializable data object SettingsAppearance : Screen
     @Serializable data object Settings : Screen
     @Serializable data object SettingsAbout : Screen
     @Serializable data object SettingsLicenses : Screen

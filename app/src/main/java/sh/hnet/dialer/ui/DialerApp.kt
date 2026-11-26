@@ -31,6 +31,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,12 +42,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -56,7 +62,20 @@ import kotlinx.coroutines.launch
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
 import sh.hnet.dialer.about.WhatsNew
+import sh.hnet.dialer.model.ContactRow
+import sh.hnet.dialer.model.ListSettings
+import sh.hnet.dialer.model.NumberInput
+import sh.hnet.dialer.ui.calls.CallHost
+import sh.hnet.dialer.ui.calls.CallViewModel
+import sh.hnet.dialer.ui.calls.LocalCalls
+import sh.hnet.dialer.ui.calls.showMessage
+import sh.hnet.dialer.ui.components.LocalAvatarColors
 import sh.hnet.dialer.ui.keypad.KeypadScreen
+import sh.hnet.dialer.ui.people.ContactsScreen
+import sh.hnet.dialer.ui.people.FavoritesScreen
+import sh.hnet.dialer.ui.people.PersonScreen
+import sh.hnet.dialer.ui.people.SearchScreen
+import sh.hnet.dialer.ui.settings.AppearanceScreen
 import sh.hnet.dialer.ui.settings.AboutScreen
 import sh.hnet.dialer.ui.settings.AppLicenseScreen
 import sh.hnet.dialer.ui.settings.LanguageScreen
@@ -70,7 +89,9 @@ data class DestinationRequest(val tab: Tab, val serial: Int)
 
 /**
  * The app's shell, as Clock's (SPEC §3): the four destinations under the navigation bar on one back
- * stack, Settings and their pages pushed over them without the bar, one snackbar host.
+ * stack, Search, the person page, Settings and their pages pushed over them without the bar, one
+ * snackbar host, and what every screen shares: the calls (with their permission dialog and messages),
+ * the contacts read once, the avatars' colors.
  *
  * @param startTab The destination to open on
  * @param request A destination asked for from outside
@@ -81,6 +102,16 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
     val app = context.applicationContext as DialerApplication
     val scope = rememberCoroutineScope()
     val stack = rememberNavBackStack(Screen.Home)
+    // One per activity, above the entries' own view model stores
+    val calls: CallViewModel = viewModel()
+    val listSettings by app.preferences.listSettings.collectAsStateWithLifecycle(ListSettings())
+    // The contacts are read in the app's language, and again once access may have changed (the system's settings, the dialog)
+    val locale = LocalConfiguration.current.locales[0]
+    LaunchedEffect(locale) { app.contactBook.setLocale(locale) }
+    LifecycleResumeEffect(Unit) {
+        app.contactBook.refreshAccess()
+        onPauseOrDispose {}
+    }
 
     var tab by rememberSaveable { mutableStateOf(startTab) }
     // System back on a destination returns to the one before it, once, then leaves the app (SPEC §3.2)
@@ -121,91 +152,128 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
     val shift = with(density) { 30.dp.roundToPx() }
 
     val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    val open: (Screen) -> Unit = { stack.add(it) }
+    // A fast double tap pushes a page once
+    val open: (Screen) -> Unit = { if (stack.lastOrNull() != it) stack.add(it) }
     val openSettings = { open(Screen.Settings) }
+    val openSearch: (String) -> Unit = { open(Screen.Search(it)) }
+    val openT9Results: (String) -> Unit = { open(Screen.Search(it, t9 = true)) }
+    val openPerson: (ContactRow) -> Unit = { open(Screen.Person(it.lookupKey, it.id)) }
+    val contactGone = stringResource(R.string.msg_contact_gone)
+    val noContactsApp = stringResource(R.string.msg_contacts_app_missing)
+    // Edit before calling (SPEC §7.2): the number on the keypad, the pages over the destinations closed
+    val editBeforeCalling: (String) -> Unit = { number ->
+        app.keypadNumber.value = NumberInput.ofStored(number)
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        select(Tab.KEYPAD)
+    }
     // The navigation bar's height (with the system's navigation area), which snackbars stay above on the destinations
     var barHeight by remember { mutableStateOf(0.dp) }
 
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Box(Modifier.fillMaxSize()) {
-            NavDisplay(
-                backStack = stack,
-                onBack = back,
-                entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator<NavKey>()),
-                // Shared axis X between the destinations and the pages over them
-                transitionSpec = {
-                    (slideInHorizontally(spatial) { shift } + fadeIn(effects)) togetherWith
-                        (slideOutHorizontally(spatial) { -shift } + fadeOut(fastEffects))
-                },
-                popTransitionSpec = {
-                    (slideInHorizontally(spatial) { -shift } + fadeIn(effects)) togetherWith
-                        (slideOutHorizontally(spatial) { shift } + fadeOut(fastEffects))
-                },
-                predictivePopTransitionSpec = {
-                    (slideInHorizontally(spatial) { -shift } + fadeIn(effects)) togetherWith
-                        (slideOutHorizontally(spatial) { shift } + fadeOut(fastEffects))
-                },
-                entryProvider = entryProvider<NavKey> {
-                    entry<Screen.Home> {
-                        BackHandler(enabled = previousTab != null) {
-                            previousTab?.let { tab = it; scope.launch { app.preferences.setLastDestination(it) } }
-                            previousTab = null
-                        }
-                        Column(Modifier.fillMaxSize()) {
-                            AnimatedContent(
-                                targetState = tab,
-                                // Fade through between destinations
-                                transitionSpec = { (fadeIn(effects) + scaleIn(initialScale = 0.92f)) togetherWith fadeOut(fastEffects) },
-                                modifier = Modifier.weight(1f),
-                                label = "destination",
-                            ) { current ->
-                                when (current) {
-                                    // Favorites and Contacts come with part 1b, Recents with stage 3
-                                    Tab.FAVORITES, Tab.RECENTS, Tab.CONTACTS -> PlaceholderScreen(stringResource(current.label), onOpenSettings = openSettings)
-                                    Tab.KEYPAD -> KeypadScreen(snackbars, messageScope = scope)
+    CompositionLocalProvider(LocalCalls provides calls, LocalAvatarColors provides listSettings.avatarColors) {
+        CallHost(calls, snackbars, scope)
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Box(Modifier.fillMaxSize()) {
+                NavDisplay(
+                    backStack = stack,
+                    onBack = back,
+                    entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator<NavKey>(), rememberViewModelStoreNavEntryDecorator()),
+                    // Shared axis X between the destinations and the pages over them
+                    transitionSpec = {
+                        (slideInHorizontally(spatial) { shift } + fadeIn(effects)) togetherWith
+                            (slideOutHorizontally(spatial) { -shift } + fadeOut(fastEffects))
+                    },
+                    popTransitionSpec = {
+                        (slideInHorizontally(spatial) { -shift } + fadeIn(effects)) togetherWith
+                            (slideOutHorizontally(spatial) { shift } + fadeOut(fastEffects))
+                    },
+                    predictivePopTransitionSpec = {
+                        (slideInHorizontally(spatial) { -shift } + fadeIn(effects)) togetherWith
+                            (slideOutHorizontally(spatial) { shift } + fadeOut(fastEffects))
+                    },
+                    entryProvider = entryProvider<NavKey> {
+                        entry<Screen.Home> {
+                            BackHandler(enabled = previousTab != null) {
+                                previousTab?.let { tab = it; scope.launch { app.preferences.setLastDestination(it) } }
+                                previousTab = null
+                            }
+                            Column(Modifier.fillMaxSize()) {
+                                AnimatedContent(
+                                    targetState = tab,
+                                    // Fade through between destinations
+                                    transitionSpec = { (fadeIn(effects) + scaleIn(initialScale = 0.92f)) togetherWith fadeOut(fastEffects) },
+                                    modifier = Modifier.weight(1f),
+                                    label = "destination",
+                                ) { current ->
+                                    when (current) {
+                                        Tab.FAVORITES -> FavoritesScreen({ openSearch("") }, openSettings, openPerson, snackbars, scope)
+                                        // Recents comes with stage 3
+                                        Tab.RECENTS -> PlaceholderScreen({ openSearch("") }, openSettings)
+                                        Tab.CONTACTS -> ContactsScreen({ openSearch("") }, openSettings, openPerson, snackbars, scope)
+                                        Tab.KEYPAD -> KeypadScreen(snackbars, messageScope = scope, onOpenSearch = openT9Results, onOpenPerson = openPerson)
+                                    }
+                                }
+                                ShortNavigationBar(Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } }) {
+                                    Tab.entries.forEach { item ->
+                                        val selected = item == tab
+                                        ShortNavigationBarItem(
+                                            selected = selected,
+                                            onClick = { select(item) },
+                                            icon = { Icon(painterResource(if (selected) item.selectedIcon else item.icon), contentDescription = null) },
+                                            label = { Text(stringResource(item.label), maxLines = 1) },
+                                        )
+                                    }
                                 }
                             }
-                            ShortNavigationBar(Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } }) {
-                                Tab.entries.forEach { item ->
-                                    val selected = item == tab
-                                    ShortNavigationBarItem(
-                                        selected = selected,
-                                        onClick = { select(item) },
-                                        icon = { Icon(painterResource(if (selected) item.selectedIcon else item.icon), contentDescription = null) },
-                                        label = { Text(stringResource(item.label), maxLines = 1) },
-                                    )
-                                }
-                            }
                         }
-                    }
-                    entry<Screen.Settings> {
-                        SettingsRootScreen(
-                            onBack = back,
-                            onOpenLanguage = { open(Screen.SettingsLanguage) },
-                            onOpenReset = { open(Screen.SettingsReset) },
-                            onOpenAbout = { open(Screen.SettingsAbout) },
-                        )
-                    }
-                    entry<Screen.SettingsAbout> {
-                        AboutScreen(
-                            onBack = back,
-                            onOpenWhatsNew = { open(Screen.SettingsWhatsNew) },
-                            onOpenLicense = { open(Screen.SettingsLicense) },
-                            onOpenLicenses = { open(Screen.SettingsLicenses) },
-                        )
-                    }
-                    entry<Screen.SettingsLicenses> { LicensesScreen(onBack = back) }
-                    entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
-                    entry<Screen.SettingsReset> { ResetScreen(onBack = back) }
-                    entry<Screen.SettingsWhatsNew> { WhatsNewScreen(onBack = back) }
-                    entry<Screen.SettingsLicense> { AppLicenseScreen(onBack = back) }
-                },
-            )
-            // One host for every page: above the navigation bar on the destinations, above the system's area elsewhere
-            val onHome = stack.lastOrNull() == Screen.Home
-            val systemBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).padding(bottom = if (onHome) barHeight else systemBar)) { data ->
-                Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
+                        entry<Screen.Search> { key -> SearchScreen(key.query, key.t9, onBack = back, onOpenPerson = openPerson) }
+                        entry<Screen.Person> { key ->
+                            PersonScreen(
+                                key.lookupKey,
+                                key.id,
+                                // Only the page on top leaves (a page under another never pops the one above it)
+                                onBack = { if (stack.lastOrNull() == key) stack.removeAt(stack.lastIndex) },
+                                onGone = {
+                                    // Only the page that found its contact gone closes, once
+                                    if (stack.lastOrNull() == key) {
+                                        stack.removeAt(stack.lastIndex)
+                                        scope.showMessage(snackbars, contactGone)
+                                    }
+                                },
+                                onNoContactsApp = { scope.showMessage(snackbars, noContactsApp) },
+                                onEditBeforeCalling = editBeforeCalling,
+                            )
+                        }
+                        entry<Screen.Settings> {
+                            SettingsRootScreen(
+                                onBack = back,
+                                onOpenAppearance = { open(Screen.SettingsAppearance) },
+                                onOpenLanguage = { open(Screen.SettingsLanguage) },
+                                onOpenReset = { open(Screen.SettingsReset) },
+                                onOpenAbout = { open(Screen.SettingsAbout) },
+                            )
+                        }
+                        entry<Screen.SettingsAbout> {
+                            AboutScreen(
+                                onBack = back,
+                                onOpenWhatsNew = { open(Screen.SettingsWhatsNew) },
+                                onOpenLicense = { open(Screen.SettingsLicense) },
+                                onOpenLicenses = { open(Screen.SettingsLicenses) },
+                            )
+                        }
+                        entry<Screen.SettingsAppearance> { AppearanceScreen(onBack = back) }
+                        entry<Screen.SettingsLicenses> { LicensesScreen(onBack = back) }
+                        entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
+                        entry<Screen.SettingsReset> { ResetScreen(onBack = back) }
+                        entry<Screen.SettingsWhatsNew> { WhatsNewScreen(onBack = back) }
+                        entry<Screen.SettingsLicense> { AppLicenseScreen(onBack = back) }
+                    },
+                )
+                // One host for every page: above the navigation bar on the destinations, above the system's area elsewhere
+                val onHome = stack.lastOrNull() == Screen.Home
+                val systemBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).padding(bottom = if (onHome) barHeight else systemBar)) { data ->
+                    Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
+                }
             }
         }
     }

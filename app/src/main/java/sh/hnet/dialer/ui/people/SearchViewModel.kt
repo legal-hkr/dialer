@@ -1,0 +1,77 @@
+package sh.hnet.dialer.ui.people
+
+import android.app.Application
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+import sh.hnet.dialer.DialerApplication
+import sh.hnet.dialer.data.BookState
+import sh.hnet.dialer.model.MatchKind
+import sh.hnet.dialer.model.NumberInput
+import sh.hnet.dialer.model.Search
+import sh.hnet.dialer.model.SearchField
+import sh.hnet.dialer.model.SearchResult
+import sh.hnet.dialer.model.T9
+import sh.hnet.dialer.model.T9Match
+
+/**
+ * What the search shows for [query] (SPEC §9).
+ *
+ * @param callNumber The query as a number to call, when it reads as one: the first row then
+ * @param noAccess Contacts can't be read: the access card stands in for their results
+ */
+data class SearchState(val query: String, val callNumber: String?, val results: List<SearchResult>, val noAccess: Boolean)
+
+/**
+ * The search page's field and results (SPEC §9): the contacts searched as Contacts searches them
+ * (names, nicknames, phonetic names, companies, numbers with or without spaces and the country code),
+ * in the list's order, names first. The history's numbers come with stage 3.
+ *
+ * @param initial The text the page opens with (T9's "All (n)": the typed digits)
+ * @param t9 [initial] is the keypad's: until it is edited, the page lists what the keypad matched (T9), all of it
+ */
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+class SearchViewModel(application: Application, private val initial: String, private val t9: Boolean) : AndroidViewModel(application) {
+    private val app = application as DialerApplication
+
+    val field = TextFieldState(initial)
+
+    private val query = snapshotFlow { field.text.toString() }
+
+    val state: StateFlow<SearchState?> = combine(app.contactBook.state, query.debounce(150)) { book, text -> book to text }
+        .mapLatest { (book, text) ->
+            val q = text.trim()
+            if (q.isEmpty()) return@mapLatest SearchState(q, null, emptyList(), noAccess = book is BookState.NoAccess)
+            val number = if (Search.isNumberQuery(q)) NumberInput.of(q).text.takeIf { it.isNotEmpty() } else null
+            when (book) {
+                // Still reading: nothing yet rather than "No results"
+                BookState.Loading -> null
+                BookState.NoAccess -> SearchState(q, number, emptyList(), noAccess = true)
+                is BookState.Ready -> {
+                    val results = if (t9 && text == initial) T9.find(book.contacts, text, book.countryCode).map(::asResult) else Search.find(book.contacts, q, book.countryCode)
+                    SearchState(q, number, results, noAccess = false)
+                }
+            }
+        }
+        // Every keystroke folds every field of every contact: off the main thread, or typing stutters
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** A T9 match as a search result: the matched number on the second line, or the name with its match. */
+    private fun asResult(match: T9Match): SearchResult {
+        val phone = match.phone
+        if (match.numberRange != null) return SearchResult(match.contact, false, SearchField(MatchKind.PHONE, phone.display, phone.type, phone.label), phone.display, match.numberRange)
+        return SearchResult(match.contact, true, null, match.contact.row.name, match.nameRange)
+    }
+}

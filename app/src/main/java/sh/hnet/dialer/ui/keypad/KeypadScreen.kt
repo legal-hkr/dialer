@@ -2,15 +2,9 @@
 
 package sh.hnet.dialer.ui.keypad
 
-import android.Manifest
-import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.ContactsContract
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,9 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
@@ -39,10 +33,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,7 +45,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -67,25 +61,40 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import sh.hnet.dialer.R
+import sh.hnet.dialer.model.BookContact
+import sh.hnet.dialer.model.ContactRow
+import sh.hnet.dialer.model.DialAction
+import sh.hnet.dialer.model.PhoneBook
+import sh.hnet.dialer.model.PhoneEntry
+import sh.hnet.dialer.ui.calls.LocalCalls
+import sh.hnet.dialer.ui.calls.showMessage
+import sh.hnet.dialer.ui.people.ContactIntents
+import sh.hnet.dialer.ui.people.typeLabel
 import sh.hnet.dialer.phone.PhoneProblem
 import sh.hnet.dialer.ui.components.ProblemCard
 
-/** The phone permissions Call asks for in one system dialog (the Phone group); the dialer role brings them later. */
-private val PHONE_PERMISSIONS = arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
-
 /**
- * The Keypad destination (SPEC §5, board 01): the results area (the phone's problem card, the chips),
- * the number, the line under it, the keys and Call. No top bar. T9 results come with part 1b.
+ * The Keypad destination (SPEC §5, board 01): the results area (the phone's problem card, T9's matches,
+ * the chips), the number, the line under it, the keys and Call. No top bar. Calls go through the
+ * app's [sh.hnet.dialer.ui.calls.CallViewModel], which asks for the permissions and says what failed.
+ *
+ * @param onOpenSearch T9's "All (n)": the search page with the typed digits
+ * @param onOpenPerson A long press on a T9 match
  */
 @Composable
-fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, modifier: Modifier = Modifier) {
+fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, onOpenSearch: (String) -> Unit, onOpenPerson: (ContactRow) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val model: KeypadViewModel = viewModel()
+    val calls = LocalCalls.current
     val input by model.input.collectAsStateWithLifecycle()
     val problem by model.problem.collectAsStateWithLifecycle()
+    val matches by model.matches.collectAsStateWithLifecycle()
     val formatted = remember(input.text) { model.format(input.text) }
     val emergency = remember(input.text) { model.isEmergency(input.text) }
+    // A contact's number typed whole names the contact; an unknown one its place (SPEC §5.1, §5.5)
+    val owner = matches.owner?.takeIf { (_, phone) -> PhoneBook.numberKey(phone.number) == PhoneBook.numberKey(input.text) }
     val place = remember(input.text, emergency) { if (emergency) null else model.place(input.text) }
+    val act: (DialAction?) -> Unit = { action -> action?.let { calls.perform(it, fromKeypad = true) } }
 
     val tones = remember { KeyTones(context) }
     LifecycleResumeEffect(tones) {
@@ -95,27 +104,11 @@ fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, mod
     }
     DisposableEffect(tones) { onDispose { tones.release() } }
 
-    // What waits for the answer is kept by the model, so a screen recreated meanwhile still carries it out
-    val askPhone = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        // An empty answer is a request the system dropped (another was showing), not a refusal
-        if (result.isNotEmpty()) model.afterPhonePermission(granted = result[Manifest.permission.CALL_PHONE] == true)
-    }
-    var noVoicemailNumber by remember { mutableStateOf(false) }
     val typeNumber = stringResource(R.string.msg_type_number)
-    val sendingCode = stringResource(R.string.msg_sending_code)
-    val emergencyNotPlaced = stringResource(R.string.msg_emergency_not_placed)
-    val pageMissing = stringResource(R.string.msg_system_page_missing)
-    val callFailed = stringResource(R.string.msg_call_not_placed)
     LaunchedEffect(model) {
         model.eventFlow.collect { event ->
             when (event) {
-                KeypadEvent.TypeNumber -> messageScope.show(snackbars, typeNumber)
-                KeypadEvent.CodeSent -> messageScope.show(snackbars, sendingCode)
-                KeypadEvent.AskPhone -> askPhone.launch(PHONE_PERMISSIONS)
-                KeypadEvent.NoVoicemailNumber -> noVoicemailNumber = true
-                KeypadEvent.EmergencyNotPlaced -> messageScope.show(snackbars, emergencyNotPlaced)
-                KeypadEvent.PageMissing -> messageScope.show(snackbars, pageMissing)
-                KeypadEvent.CallFailed -> messageScope.show(snackbars, callFailed)
+                KeypadEvent.TypeNumber -> messageScope.showMessage(snackbars, typeNumber)
             }
         }
     }
@@ -125,7 +118,7 @@ fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, mod
     val paste: () -> Unit = {
         scope.launch {
             val text = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-            if (!text.isNullOrEmpty()) model.insert(text)
+            if (!text.isNullOrEmpty()) act(model.insert(text))
         }
     }
     val noContactsApp = stringResource(R.string.msg_no_contacts_app)
@@ -133,61 +126,58 @@ fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, mod
     // Phone layout on tablets and foldables too: centered, at most 600 dp wide (SPEC §2.4)
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.fillMaxSize().widthIn(max = 600.dp).statusBarsPadding()) {
-            // The results area: grows, its content kept at its bottom, just above the number
-            Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
-                problem?.let { PhoneProblemCard(it, onOpenAirplaneSettings = model::openAirplaneSettings, modifier = Modifier.padding(horizontal = 16.dp)) }
-                // Only with a number (SPEC §5.3): not with an emergency number, not with a code
-                if (input.text.isNotEmpty() && !emergency && input.text.none { it == '*' || it == '#' }) {
-                    Chips(
-                        number = input.text,
-                        onAddToContacts = { if (!addToContacts(context, input.text)) messageScope.show(snackbars, noContactsApp) },
-                        onInsert = model::insert,
-                        onPaste = paste,
-                    )
+            // The results area: grows, its content kept at its bottom, just above the number; what doesn't fit (a low screen, a card with T9) is cut at the top, never under the number
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds(), contentAlignment = Alignment.BottomCenter) {
+                Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Bottom, unbounded = true), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
+                    problem?.let { PhoneProblemCard(it, onOpenAirplaneSettings = calls::openAirplaneSettings, modifier = Modifier.padding(horizontal = 16.dp)) }
+                    // Not with an emergency number: it is called at once, nothing to choose (board 01)
+                    if (!emergency && matches.shown.isNotEmpty()) {
+                        T9Results(
+                            matches,
+                            onAll = { onOpenSearch(input.text) },
+                            // A call from T9 is a keypad call: the digits clear once it went out (as AOSP after a call from its search)
+                        onCall = { calls.call(it.number, fromKeypad = true) },
+                            onOpenPerson = onOpenPerson,
+                        )
+                    }
+                    // Only with a number (SPEC §5.3): not with an emergency number, not with a code
+                    if (input.text.isNotEmpty() && !emergency && input.text.none { it == '*' || it == '#' }) {
+                        Chips(
+                            number = input.text,
+                            onAddToContacts = { if (!ContactIntents.newContact(context, input.text)) messageScope.showMessage(snackbars, noContactsApp) },
+                            onInsert = { act(model.insert(it)) },
+                            onPaste = paste,
+                        )
+                    }
                 }
             }
             NumberField(
                 input = input,
                 formatted = formatted,
                 onPlaceCursor = model::placeCursor,
-                onBackspace = model::backspace,
+                onBackspace = { act(model.backspace()) },
                 onClear = model::clear,
                 onPaste = paste,
             )
-            PlaceLine(emergency, place)
+            PlaceLine(emergency, owner, place)
             Spacer(Modifier.height(8.dp))
             DialPad(
                 onPress = tones::start,
                 onRelease = { tones.stop(it) },
-                onKey = model::key,
-                onLongKey = model::longKey,
+                onKey = { act(model.key(it)) },
+                // Long press: 0 types `+`, 1 calls voicemail
+                onLongKey = { key ->
+                    when (key) {
+                        '0' -> act(model.plus())
+                        '1' -> calls.callVoicemail()
+                    }
+                },
             )
             Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
-                CallButton(emergency, onCall = model::call)
+                CallButton(emergency, onCall = { act(model.call()) })
             }
         }
     }
-
-    if (noVoicemailNumber) {
-        AlertDialog(
-            onDismissRequest = { noVoicemailNumber = false },
-            icon = { Icon(painterResource(R.drawable.ic_voicemail), contentDescription = null) },
-            title = { Text(stringResource(R.string.title_no_voicemail_number)) },
-            text = { Text(stringResource(R.string.msg_no_voicemail_number)) },
-            dismissButton = { TextButton(onClick = { noVoicemailNumber = false }) { Text(stringResource(R.string.button_cancel)) } },
-            confirmButton = {
-                TextButton(onClick = {
-                    noVoicemailNumber = false
-                    model.openVoicemailSettings()
-                }) { Text(stringResource(R.string.button_open_settings)) }
-            },
-        )
-    }
-}
-
-private fun CoroutineScope.show(snackbars: SnackbarHostState, text: String) = launch {
-    snackbars.currentSnackbarData?.dismiss()
-    snackbars.showSnackbar(text, duration = SnackbarDuration.Short)
 }
 
 /** The phone's state over the keypad (SPEC §11); calling stays possible under every card. */
@@ -272,23 +262,29 @@ private fun InsertItem(icon: Int, text: String, sign: String?, index: Int, count
     )
 }
 
-/** Opens the contacts app's new contact with the number; false when no app takes it. */
-private fun addToContacts(context: Context, number: String): Boolean = try {
-    context.startActivity(Intent(ContactsContract.Intents.Insert.ACTION).setType(ContactsContract.RawContacts.CONTENT_TYPE).putExtra(ContactsContract.Intents.Insert.PHONE, number))
-    true
-} catch (_: ActivityNotFoundException) {
-    false
-}
-
-/** The line under the number (SPEC §5.1): "Emergency number", or an unknown number's place or country. */
+/** The line under the number (SPEC §5.1): "Emergency number", the contact whose number it is ("Anna Nowak, mobile"), or an unknown number's place or country. */
 @Composable
-private fun PlaceLine(emergency: Boolean, place: String?) {
+private fun PlaceLine(emergency: Boolean, owner: Pair<BookContact, PhoneEntry>?, place: String?) {
     Row(Modifier.fillMaxWidth().height(24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         when {
             emergency -> {
                 Icon(painterResource(R.drawable.ic_emergency_filled), contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.label_emergency_number), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+            }
+            owner != null -> {
+                val (contact, phone) = owner
+                val type = typeLabel(phone)
+                // The storage's types as a word inside the line ("Anna Nowak, mobile"); a custom label as the user wrote it
+                val shown = if (phone.type != 0) type.lowercase(LocalConfiguration.current.locales[0]) else type
+                Text(
+                    if (shown.isEmpty()) contact.row.name else stringResource(R.string.label_dialer_place, contact.row.name, shown),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
             place != null -> {
                 Icon(painterResource(R.drawable.ic_location_on), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))

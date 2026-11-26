@@ -78,4 +78,22 @@ class NumberInputTest {
     fun `a number from outside keeps its dialable characters`() {
         assertEquals(NumberInput("+48601234567", 12), NumberInput.of(" +48 601-234-567 "))
     }
+
+    @Test
+    fun storedNumbersKeepTheMeaningOfTheirLetters() {
+        assertEquals("18003569377", NumberInput.ofStored("1-800-FLOWERS").text)
+        assertEquals("226104418,123", NumberInput.ofStored("22 610 44 18 p123").text)
+        assertEquals("226104418;123", NumberInput.ofStored("226104418w123").text)
+        assertEquals("226104418,123", NumberInput.ofStored("22 610 44 18 x123").text)
+        assertEquals("+48601234567", NumberInput.ofStored("+48 601 234 567").text)
+        assertEquals("19269", NumberInput.ofStored("1-XBOX").text)
+        // Letters decided per word: a word after digits is a vanity word, not a pause or a wait
+        assertEquals("180074992", NumberInput.ofStored("1800PIZZA").text)
+        assertEquals("18009256278", NumberInput.ofStored("1 800 WALMART").text)
+        assertEquals("18009269", NumberInput.ofStored("1 800 XBOX").text)
+        // Extension words before digits
+        assertEquals("226104418,12", NumberInput.ofStored("22 610 44 18 wew. 12").text)
+        assertEquals("226104418,123", NumberInput.ofStored("22 610 44 18 ext. 123").text)
+        assertEquals("123,456;789", NumberInput.ofStored("123p456w789").text)
+    }
 }

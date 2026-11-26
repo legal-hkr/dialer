@@ -4,6 +4,8 @@ import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import sh.hnet.dialer.data.ContactBook
+import sh.hnet.dialer.data.ContactSource
 import sh.hnet.dialer.model.NumberInput
 
 class DialerApplication : Application() {
@@ -11,6 +13,11 @@ class DialerApplication : Application() {
     val appScope = CoroutineScope(SupervisorJob())
 
     val preferences: Preferences by lazy { Preferences(this) }
+
+    val contactSource: ContactSource by lazy { ContactSource(this) }
+
+    /** The contacts for every destination, read once (LOGIKA §7). */
+    val contactBook: ContactBook by lazy { ContactBook(contactSource, preferences, appScope) }
 
     /** The keypad's number, kept for the process (SPEC §3.1): it survives switching destinations and leaving the app for a moment. */
     val keypadNumber = MutableStateFlow(NumberInput())

@@ -1,0 +1,222 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
+package sh.hnet.dialer.ui.people
+
+import android.app.Application
+import android.content.ClipData
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
+import sh.hnet.dialer.R
+import sh.hnet.dialer.data.PersonDetails
+import sh.hnet.dialer.model.PhoneEntry
+import sh.hnet.dialer.ui.calls.LocalCalls
+import sh.hnet.dialer.ui.components.Avatar
+import sh.hnet.dialer.ui.components.SettingsGroup
+import sh.hnet.dialer.ui.components.SettingsLinkRow
+import sh.hnet.dialer.ui.components.TooltipIconButton
+import sh.hnet.dialer.ui.components.settingsRowColors
+
+/**
+ * The person page (SPEC §7.2, board 03): the avatar and name, the numbers to call (the default one's
+ * button filled), then Edit and Open in Contacts, which leave the app. The star shows whether the
+ * contact is a favorite and opens it in Contacts, where favorites are kept. The SIM row, the calls
+ * with the person and blocking come with stages 3 and 4.
+ *
+ * @param onGone The contact was deleted while the page was open: back, with `msg_contact_gone`
+ * @param onNoContactsApp Nothing takes Edit or Open in Contacts
+ * @param onEditBeforeCalling Long press › Edit before calling: the number on the keypad
+ */
+@Composable
+fun PersonScreen(lookupKey: String, id: Long, onBack: () -> Unit, onGone: () -> Unit, onNoContactsApp: () -> Unit, onEditBeforeCalling: (String) -> Unit) {
+    val application = LocalContext.current.applicationContext as Application
+    val model = viewModel { PersonViewModel(application, lookupKey, id) }
+    val state by model.state.collectAsStateWithLifecycle()
+    val gone by rememberUpdatedState(onGone)
+    val leave by rememberUpdatedState(onBack)
+    LaunchedEffect(state) {
+        when (state) {
+            PersonState.Gone -> gone()
+            PersonState.Unavailable -> leave()
+            else -> {}
+        }
+    }
+    val details = (state as? PersonState.Ready)?.details
+    val context = LocalContext.current
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = {},
+            navigationIcon = { TooltipIconButton(R.drawable.ic_arrow_back, stringResource(R.string.content_description_back), onBack) },
+            actions = {
+                if (details != null) {
+                    TooltipIconButton(
+                        if (details.starred) R.drawable.ic_star_filled else R.drawable.ic_star,
+                        stringResource(R.string.content_description_favorite),
+                        { if (!ContactIntents.view(context, details.lookupKey, details.id)) onNoContactsApp() },
+                    )
+                }
+            },
+        )
+        if (details != null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                PersonContent(details, Modifier.widthIn(max = 600.dp), onNoContactsApp, onEditBeforeCalling)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonContent(details: PersonDetails, modifier: Modifier, onNoContactsApp: () -> Unit, onEditBeforeCalling: (String) -> Unit) {
+    val context = LocalContext.current
+    Column(
+        modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Avatar(details.name, details.lookupKey, details.photo, 120.dp, hint = details.thumbnail, initials = details.initials)
+            Spacer(Modifier.height(16.dp))
+            // The whole name, however long: it scrolls sideways rather than being cut (SPEC §23)
+            Text(
+                details.name,
+                style = MaterialTheme.typography.headlineMedium,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.horizontalScroll(rememberScrollState()).semantics { heading() },
+            )
+        }
+        SettingsGroup {
+            details.phones.forEach { phone -> row { shapes -> NumberRow(phone, shapes, onEditBeforeCalling) } }
+        }
+        SettingsGroup {
+            row { shapes ->
+                SettingsLinkRow(shapes, R.drawable.ic_edit, stringResource(R.string.button_edit), onClick = { if (!ContactIntents.edit(context, details.lookupKey, details.id)) onNoContactsApp() })
+            }
+            row { shapes ->
+                SettingsLinkRow(shapes, R.drawable.ic_contacts, stringResource(R.string.button_open_in_contacts), onClick = { if (!ContactIntents.view(context, details.lookupKey, details.id)) onNoContactsApp() })
+            }
+        }
+    }
+}
+
+/**
+ * One number (SPEC §7.2): the number whole, its type (", default" for the default one); Call at the
+ * end – filled for the default number, tonal for the others – and Message before it with an SMS app.
+ * A tap calls; a long press offers Copy number and Edit before calling.
+ */
+@Composable
+private fun NumberRow(phone: PhoneEntry, shapes: ListItemShapes, onEditBeforeCalling: (String) -> Unit) {
+    val context = LocalContext.current
+    val calls = LocalCalls.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val message = remember(phone.number) { ContactIntents.message(context, phone.number) }
+    var menu by remember { mutableStateOf(false) }
+    val type = typeLabel(phone)
+    val second = if (phone.isDefault) {
+        val default = stringResource(R.string.label_default_number)
+        if (type.isEmpty()) default else stringResource(R.string.label_dialer_place, type, default)
+    } else type
+    Box {
+        SegmentedListItem(
+            onClick = { calls.call(phone.number) },
+            onLongClick = { menu = true },
+            shapes = shapes,
+            colors = settingsRowColors(),
+            supportingContent = if (second.isNotEmpty()) ({ Text(second, maxLines = 1, overflow = TextOverflow.Ellipsis) }) else null,
+            trailingContent = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (message != null) {
+                        FilledTonalIconButton(onClick = { ContactIntents.send(context, message) }) {
+                            Icon(painterResource(R.drawable.ic_sms), contentDescription = stringResource(R.string.button_message))
+                        }
+                    }
+                    val call = stringResource(R.string.content_description_call)
+                    if (phone.isDefault) {
+                        FilledIconButton(onClick = { calls.call(phone.number) }) { Icon(painterResource(R.drawable.ic_call), contentDescription = call) }
+                    } else {
+                        FilledTonalIconButton(onClick = { calls.call(phone.number) }) { Icon(painterResource(R.drawable.ic_call), contentDescription = call) }
+                    }
+                }
+            },
+        ) {
+            Text(phone.display, style = MaterialTheme.typography.bodyLarge)
+        }
+        DropdownMenuPopup(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.menu_copy_number), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_content_copy), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    shape = MenuDefaults.itemShape(0, 2).shape,
+                    onClick = {
+                        menu = false
+                        // No snackbar: the system shows its own confirmation of a copy (as Contacts)
+                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(null, phone.number))) }
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.menu_edit_before_calling), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_dialpad), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    shape = MenuDefaults.itemShape(1, 2).shape,
+                    onClick = {
+                        menu = false
+                        onEditBeforeCalling(phone.number)
+                    },
+                )
+            }
+        }
+    }
+}
