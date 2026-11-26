@@ -37,6 +37,9 @@ class DiagViewModel(application: Application) : AndroidViewModel(application) {
     private var reportUri: Uri? = null
     private val reportName = "dialer-diag_${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))}.json"
 
+    /** Every phone-state reading of this run, oldest first: the owner reads in several situations (LOGIKA D1) and one report keeps them all. */
+    private val phoneStates = mutableListOf<JsonElement>()
+
     private val _state = MutableStateFlow(DiagState())
     val state: StateFlow<DiagState> = _state.asStateFlow()
 
@@ -45,9 +48,10 @@ class DiagViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(busy = true) }
         viewModelScope.launch {
             try {
-                val sections = withContext(Dispatchers.Default) { TelephonyProbe(getApplication()).run() }
-                _state.update { it.copy(summary = summarize(sections)) }
-                save(JsonObject(sections))
+                val (sections, phoneState) = withContext(Dispatchers.IO) { TelephonyProbe(getApplication()).run() to PhoneStateProbe(getApplication()).read() }
+                phoneStates += phoneState
+                _state.update { it.copy(summary = summarize(sections) + summarizePhoneStates()) }
+                save(JsonObject(sections + ("phoneStates" to JsonArray(phoneStates.toList()))))
             } finally {
                 _state.update { it.copy(busy = false) }
             }
@@ -98,6 +102,16 @@ class DiagViewModel(application: Application) : AndroidViewModel(application) {
             add(text(R.string.msg_summary_call_log, calls.str("entries") ?: "?", features.str("volte") ?: "0", features.str("wifi") ?: "0", features.str("hd") ?: "0"))
         }
         sections.forEach { (name, section) -> section.str("error")?.let { add(text(R.string.msg_summary_error, name, it)) } }
+    }
+
+    /** One line per reading of this run, so the owner sees that each situation was caught. */
+    private fun summarizePhoneStates(): List<String> = phoneStates.mapIndexed { index, reading ->
+        val sims = (reading.obj("sims") as? JsonArray)?.joinToString("; ") { sim ->
+            val ims = sim.obj("ims")
+            text(R.string.msg_summary_phone_state_sim, sim.str("slot") ?: "?", sim.obj("serviceState").str("state") ?: "?", ims.str("registration") ?: ims.obj("registration").str("error")?.substringBefore(':') ?: "?", ims.str("registrationTransport") ?: "?")
+        } ?: text(R.string.msg_summary_no_access, text(R.string.label_section_phone))
+        val network = reading.obj("network")
+        text(R.string.msg_summary_phone_state, index + 1, reading.str("readAt") ?: "?", yesNo(reading.str("airplaneMode")), yesNo(network.str("wifi")), sims)
     }
 
     private suspend fun save(report: JsonObject) = withContext(Dispatchers.IO) {

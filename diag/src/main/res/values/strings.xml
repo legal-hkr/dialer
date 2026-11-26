@@ -28,4 +28,6 @@
     <string name="msg_summary_call_log">Call log entries: %1$s, VoLTE: %2$s, Wi-Fi: %3$s, HD: %4$s</string>
     <string name="msg_summary_no_access">%1$s – no access</string>
     <string name="msg_summary_error">%1$s – error: %2$s</string>
+    <string name="msg_summary_phone_state">Phone state %1$d (%2$s): airplane mode: %3$s, Wi-Fi: %4$s, %5$s</string>
+    <string name="msg_summary_phone_state_sim">SIM %1$s: service: %2$s, IMS: %3$s (%4$s)</string>
 </resources>

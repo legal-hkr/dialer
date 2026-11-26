@@ -499,7 +499,8 @@ class TelephonyProbe(private val context: Context) {
 
         private val PHONE_TYPES = listOf(TelephonyManager.PHONE_TYPE_NONE to "none", TelephonyManager.PHONE_TYPE_GSM to "gsm", TelephonyManager.PHONE_TYPE_SIP to "sip")
 
-        private val NETWORK_TYPES = listOf(
+        /** Network types by name; the phone-state probe uses them too. */
+        val NETWORK_TYPES = listOf(
             TelephonyManager.NETWORK_TYPE_UNKNOWN to "unknown",
             TelephonyManager.NETWORK_TYPE_GSM to "gsm",
             TelephonyManager.NETWORK_TYPE_UMTS to "umts",

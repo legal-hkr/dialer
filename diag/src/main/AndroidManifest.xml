@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Counts only: call types, features (VoLTE, Wi-Fi, HD), presentation, block and missed reasons; a hard-restricted permission, granted only to an app installed with it allowlisted -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <!-- The phone-state readings: whether the active network is Wi-Fi (no Internet access: it only reads the network's type) -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <uses-feature
         android:name="android.hardware.telephony"
