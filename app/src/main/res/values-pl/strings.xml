@@ -169,4 +169,24 @@
     <string name="button_end_and_answer">Zakończ i odbierz</string>
     <string name="label_emergency_call">Połączenie alarmowe</string>
     <string name="msg_no_call_screen">To połączenie nie ma ekranu rozmowy i nie da się go zakończyć na telefonie. Zakończyć je może druga strona albo przycisk na słuchawkach.</string>
+    <string name="msg_welcome">Aby odbierać i nawiązywać połączenia, ustaw tę aplikację jako domyślną aplikację telefonu.</string>
+    <string name="label_default_phone_app">Domyślna aplikacja telefonu</string>
+    <string name="desc_default_phone_app">Historia połączeń, ekran rozmowy i blokowanie</string>
+    <string name="desc_default_phone_app_refused">Nie ustawiono. Historia połączeń, ekran rozmowy i blokowanie nie będą działać.</string>
+    <string name="label_notifications">Powiadomienia</string>
+    <string name="desc_notifications">Nieodebrane połączenia i poczta głosowa</string>
+    <string name="desc_notifications_refused">Wyłączone. Powiadomienia o nieodebranych połączeniach i poczcie głosowej nie będą wyświetlane.</string>
+    <string name="button_set">Ustaw</string>
+    <string name="button_next">Dalej</string>
+    <string name="title_not_default">To nie jest domyślna aplikacja telefonu</string>
+    <string name="msg_not_default">Historia połączeń, ekran rozmowy i blokowanie nie działają. Połączenia nadal obsługuje systemowa aplikacja telefonu.</string>
+    <string name="button_set_default">Ustaw jako domyślną</string>
+    <string name="title_notifications_off">Powiadomienia są wyłączone</string>
+    <string name="msg_notifications_off">Powiadomienia o nieodebranych połączeniach i poczcie głosowej nie będą wyświetlane.</string>
+    <string name="label_full_screen_calls">Połączenia na pełnym ekranie</string>
+    <string name="desc_full_screen_calls">Połączenia przychodzące na ekranie blokady</string>
+    <string name="desc_full_screen_calls_off">Wyłączone. Na zablokowanym telefonie połączenie pokaże się tylko jako małe powiadomienie.</string>
+    <string name="title_full_screen_off">Połączenia na pełnym ekranie są wyłączone</string>
+    <string name="msg_full_screen_off">Na zablokowanym telefonie połączenie przychodzące pokaże się tylko jako małe powiadomienie.</string>
+    <string name="button_allow_full_screen">Zezwól na pełny ekran</string>
 </resources>

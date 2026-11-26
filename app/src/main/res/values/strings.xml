@@ -172,4 +172,24 @@
     <string name="button_end_and_answer">End and answer</string>
     <string name="label_emergency_call">Emergency call</string>
     <string name="msg_no_call_screen">This call has no call screen and can’t be ended on the phone. The other side or a headset button can end it.</string>
+    <string name="msg_welcome">To make and answer calls, set Dialer as the default phone app.</string>
+    <string name="label_default_phone_app">Default phone app</string>
+    <string name="desc_default_phone_app">Call history, call screen and blocking</string>
+    <string name="desc_default_phone_app_refused">Not set. Call history, the call screen and blocking won’t work.</string>
+    <string name="label_notifications">Notifications</string>
+    <string name="desc_notifications">Missed calls and voicemail</string>
+    <string name="desc_notifications_refused">Off. Missed call and voicemail notifications won’t be shown.</string>
+    <string name="button_set">Set</string>
+    <string name="button_next">Next</string>
+    <string name="title_not_default">Dialer isn’t the default phone app</string>
+    <string name="msg_not_default">Call history, the call screen and blocking don’t work. Calls still go through the system phone app.</string>
+    <string name="button_set_default">Set as default</string>
+    <string name="title_notifications_off">Notifications are off</string>
+    <string name="msg_notifications_off">Missed call and voicemail notifications won’t be shown.</string>
+    <string name="label_full_screen_calls">Full-screen calls</string>
+    <string name="desc_full_screen_calls">Incoming calls over the lock screen</string>
+    <string name="desc_full_screen_calls_off">Off. On a locked phone a call shows only as a small notification.</string>
+    <string name="title_full_screen_off">Full-screen calls are off</string>
+    <string name="msg_full_screen_off">On a locked phone an incoming call would show only as a small notification.</string>
+    <string name="button_allow_full_screen">Allow full-screen calls</string>
 </resources>

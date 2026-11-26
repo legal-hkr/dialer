@@ -11,7 +11,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import sh.hnet.dialer.BuildConfig
 import sh.hnet.dialer.R
+import sh.hnet.dialer.phone.Access
 import sh.hnet.dialer.phone.SystemDialer
+import sh.hnet.dialer.ui.components.SettingsLinkRow
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.components.SettingsGroup
 import sh.hnet.dialer.ui.components.SettingsGroupHeader
@@ -32,8 +34,11 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenAppearance: () -> Unit, onOpenL
     val calls = LocalCalls.current
     // Read again whenever Settings comes back (the user may have just enabled it)
     var systemDialerOff by remember { mutableStateOf(false) }
+    // Read at once, so the row doesn't grow its second line a frame later; again on every return
+    var defaultDialer by remember { mutableStateOf(Access.defaultDialerLabel(context)) }
     LifecycleResumeEffect(Unit) {
         systemDialerOff = SystemDialer.unavailable(context)
+        defaultDialer = Access.defaultDialerLabel(context)
         onPauseOrDispose { }
     }
     SettingsPage(title = stringResource(R.string.title_settings), onBack = onBack) {
@@ -51,6 +56,10 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenAppearance: () -> Unit, onOpenL
             }
         }
         SettingsGroup(appGroup.takeUnless { systemDialerOff }) {
+            // Which app is the phone app now, and the system's page to choose (SPEC §21.1)
+            row { shapes ->
+                SettingsLinkRow(shapes, R.drawable.ic_phone_in_talk, stringResource(R.string.label_default_phone_app), defaultDialer, onClick = { Access.openDefaultApps(context) })
+            }
             row { shapes ->
                 SettingsNavigationRow(shapes, R.drawable.ic_translate, stringResource(R.string.title_settings_language), stringResource(language.name), onClick = onOpenLanguage)
             }

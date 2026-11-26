@@ -58,6 +58,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
@@ -66,7 +67,11 @@ import sh.hnet.dialer.calls.CallStore
 import sh.hnet.dialer.model.ContactRow
 import sh.hnet.dialer.model.ListSettings
 import sh.hnet.dialer.model.NumberInput
+import sh.hnet.dialer.phone.Access
 import sh.hnet.dialer.ui.calls.CallHost
+import sh.hnet.dialer.ui.welcome.AccessCards
+import sh.hnet.dialer.ui.welcome.WizardScreen
+import sh.hnet.dialer.ui.welcome.rememberAccess
 import sh.hnet.dialer.ui.calls.CallViewModel
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.calls.showMessage
@@ -152,7 +157,11 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
     // After an update, once: "Updated to x.y.z" with What's new (as ComfyChair)
     val updatedTo = stringResource(R.string.whats_new_updated_snackbar)
     val whatsNew = stringResource(R.string.whats_new_title)
-    LaunchedEffect(Unit) {
+    // The first run (SPEC §20): the wizard instead of the app until it is done
+    var wizard by rememberSaveable { mutableStateOf(!Access.wizardDone(app)) }
+    // Not over the wizard: the notice waits for the app
+    LaunchedEffect(wizard) {
+        if (wizard) return@LaunchedEffect
         val version = WhatsNew.takeUpdateNotice(app) ?: return@LaunchedEffect
         if (snackbars.showSnackbar(updatedTo.format(version), actionLabel = whatsNew, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
             while (stack.size > 1) stack.removeAt(stack.lastIndex)
@@ -186,6 +195,18 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
     }
     // The navigation bar's height (with the system's navigation area), which snackbars stay above on the destinations
     var barHeight by remember { mutableStateOf(0.dp) }
+
+    if (wizard) {
+        WizardScreen(onDone = {
+            Access.markWizardDone(app)
+            scope.launch {
+                // The first destination ever (SPEC §3.2): chosen now, with the role the wizard may have just brought, before the app shows
+                if (request == null && app.preferences.lastDestination.first() == null) tab = if (Access.isDefaultDialer(app)) Tab.RECENTS else Tab.CONTACTS
+                wizard = false
+            }
+        })
+        return
+    }
 
     CompositionLocalProvider(LocalCalls provides calls, LocalAvatarColors provides listSettings.avatarColors) {
         CallHost(calls, snackbars, scope)
@@ -224,8 +245,10 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                 ) { current ->
                                     when (current) {
                                         Tab.FAVORITES -> FavoritesScreen({ openSearch("") }, openSettings, openPerson, snackbars, scope)
-                                        // Recents comes with stage 3
-                                        Tab.RECENTS -> PlaceholderScreen({ openSearch("") }, openSettings)
+                                        // Recents comes with stage 3; the access cards are already its (SPEC §20, LOGIKA D3)
+                                        Tab.RECENTS -> PlaceholderScreen({ openSearch("") }, openSettings) {
+                                            AccessCards(rememberAccess(), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                        }
                                         Tab.CONTACTS -> ContactsScreen({ openSearch("") }, openSettings, openPerson, snackbars, scope)
                                         Tab.KEYPAD -> KeypadScreen(snackbars, messageScope = scope, onOpenSearch = openT9Results, onOpenPerson = openPerson)
                                     }
