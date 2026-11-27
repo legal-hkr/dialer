@@ -34,6 +34,16 @@ class T9Test {
     }
 
     @Test
+    fun afterTheStarredTheMostCalledFirstThenTheListsOrder() {
+        val ada = contact(1, "Ada Adamska", false, "601000001")
+        val adam = contact(2, "Adam Bem", false, "601000002")
+        val adela = contact(3, "Adela Cis", false, "601000003")
+        val adrian = contact(4, "Adrian Dąb", true, "601000004")
+        val found = T9.find(listOf(ada, adam, adela, adrian), "23", "48", scores = mapOf(3L to 5, 2L to 1))
+        assertEquals(listOf(4L, 3L, 2L, 1L), found.map { it.contact.row.id })
+    }
+
+    @Test
     fun starredFirstThenTheListsOrderAndNumbersAnywhere() {
         val found = T9.find(all, "528", "48")
         // Piotr is starred and matches by the digits in his number; then Katarzyna and Maria by name

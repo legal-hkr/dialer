@@ -246,4 +246,12 @@
     <string name="button_delete_from_history">Usuń z historii</string>
     <string name="title_no_call_log_access">Brak dostępu do historii połączeń</string>
     <string name="msg_no_call_log_access">Ostatnie połączenia nie są wyświetlane. Połączenia działają normalnie.</string>
+    <string name="title_search_history">Z historii połączeń</string>
+    <string name="title_often_called">Często wybierane</string>
+    <string name="msg_empty_favorites_short">Oznacz osoby gwiazdką w Kontaktach.</string>
+    <string name="label_channel_missed">Nieodebrane połączenia</string>
+    <string name="label_missed_call">Nieodebrane połączenie</string>
+    <string name="label_missed_call_place">Nieodebrane połączenie, %1$s</string>
+    <string name="label_missed_calls_count">Nieodebrane połączenia (%1$d)</string>
+    <string name="button_call_back">Oddzwoń</string>
 </resources>

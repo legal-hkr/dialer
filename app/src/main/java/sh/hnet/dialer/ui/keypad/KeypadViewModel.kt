@@ -22,9 +22,12 @@ import kotlinx.coroutines.flow.update
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.calls.Calling
 import sh.hnet.dialer.data.BookState
+import sh.hnet.dialer.data.HistoryIndex
 import sh.hnet.dialer.model.BookContact
+import sh.hnet.dialer.model.CallStats
 import sh.hnet.dialer.model.DialAction
 import sh.hnet.dialer.model.DialString
+import sh.hnet.dialer.model.HistoryMatch
 import sh.hnet.dialer.model.NumberInput
 import sh.hnet.dialer.model.PhoneBook
 import sh.hnet.dialer.model.PhoneEntry
@@ -41,15 +44,18 @@ sealed interface KeypadEvent {
 }
 
 /**
- * T9 for the typed text (SPEC §5.4).
+ * T9's matches (SPEC §5.4): the contacts' first, then the history's numbers no contact has.
  *
- * @param shown The best matches the keypad shows, best first
- * @param total How many there are, for "All (n)"
+ * @param shown The contacts' rows shown, best first (at most three together with [shownHistory])
+ * @param shownHistory The history's numbers shown after them, filling what the contacts leave
+ * @param total Everything matched, for "All (n)"
  * @param owner The contact whose number is typed whole, for the line under the number ("Anna Nowak, mobile")
  */
-data class KeypadMatches(val shown: List<T9Match>, val total: Int, val owner: Pair<BookContact, PhoneEntry>?) {
+data class KeypadMatches(val shown: List<T9Match>, val shownHistory: List<HistoryMatch>, val total: Int, val owner: Pair<BookContact, PhoneEntry>?) {
+    val isEmpty: Boolean get() = shown.isEmpty() && shownHistory.isEmpty()
+
     companion object {
-        val NONE = KeypadMatches(emptyList(), 0, null)
+        val NONE = KeypadMatches(emptyList(), emptyList(), 0, null)
     }
 }
 
@@ -71,12 +77,20 @@ class KeypadViewModel(application: Application) : AndroidViewModel(application) 
         .map { signals -> signals?.let(PhoneProblems::of) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_AFTER_MS), null)
 
-    /** T9 over the contacts (SPEC §5.4); none without access to them. History numbers come with stage 3. */
-    val matches: StateFlow<KeypadMatches> = combine(app.keypadNumber.map { it.text }.distinctUntilChanged(), app.contactBook.state) { text, book -> text to book }
-        .mapLatest { (text, book) ->
-            if (book !is BookState.Ready || !T9.isQuery(text)) return@mapLatest KeypadMatches.NONE
-            val all = T9.find(book.contacts, text, book.countryCode)
-            KeypadMatches(all.take(SHOWN), all.size, PhoneBook.owner(book.contacts, text))
+    /** The contacts and the history read together: T9's order and the history's numbers (once per read of either, not per key). */
+    private val index = combine(app.contactBook.state, app.history.state) { book, history -> book to history }
+        .mapLatest { (book, history) -> HistoryIndex.of(book, history, System.currentTimeMillis(), app.contactSource.region(), app.resources.configuration.locales[0]) }
+        .flowOn(Dispatchers.Default)
+
+    /** T9 over the contacts, ordered by how often they were called, then the history's other numbers (SPEC §5.4). */
+    val matches: StateFlow<KeypadMatches> = combine(app.keypadNumber.map { it.text }.distinctUntilChanged(), app.contactBook.state, index) { text, book, index -> Triple(text, book, index) }
+        .mapLatest { (text, book, index) ->
+            if (!T9.isQuery(text)) return@mapLatest KeypadMatches.NONE
+            val ready = book as? BookState.Ready
+            val contacts = ready?.let { T9.find(it.contacts, text, it.countryCode, index.scores) }.orEmpty()
+            val history = CallStats.findNumbers(index.unknownNumbers, text, ready?.countryCode)
+            val shown = contacts.take(SHOWN)
+            KeypadMatches(shown, history.take(SHOWN - shown.size), contacts.size + history.size, ready?.let { PhoneBook.owner(it.contacts, text) })
         }
         .flowOn(Dispatchers.Default)
         // T9 is a help: whatever goes wrong in it, the keypad keeps calling

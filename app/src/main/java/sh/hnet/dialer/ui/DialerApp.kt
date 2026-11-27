@@ -102,7 +102,10 @@ import sh.hnet.dialer.ui.settings.WhatsNewScreen
 import sh.hnet.dialer.ui.welcome.WizardScreen
 
 /** A destination asked for from outside (a `tel:` link, the dial intent): shown over whatever was open; [serial] tells two equal requests apart. */
-data class DestinationRequest(val tab: Tab, val serial: Int)
+data class DestinationRequest(val tab: Tab, val serial: Int, val callBack: CallBack? = null)
+
+/** Call back from a missed-call notification: the number, and its missed calls, seen by calling back. */
+data class CallBack(val number: String, val seen: List<Long>)
 
 /**
  * The app's shell, as Clock's (SPEC §3): the four destinations under the navigation bar on one back
@@ -127,6 +130,8 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
     LaunchedEffect(locale) { app.contactBook.setLocale(locale) }
     LifecycleResumeEffect(Unit) {
         app.contactBook.refreshAccess()
+        // The history's too: Keypad, Search and Favorites read it as well as Recents
+        app.history.refreshAccess()
         onPauseOrDispose {}
     }
 
@@ -145,6 +150,11 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
         tab = wanted
         previousTab = null
+        // Call back from a missed-call notification: called the app's way (permission, emergency rules); its calls seen, as the user acted on them
+        request.callBack?.let { callBack ->
+            calls.call(callBack.number)
+            app.history.markSeen(callBack.seen)
+        }
     }
 
     val snackbars = remember { SnackbarHostState() }
@@ -258,7 +268,7 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                     label = "destination",
                                 ) { current ->
                                     when (current) {
-                                        Tab.FAVORITES -> FavoritesScreen({ openSearch("") }, openSettings, openPerson, snackbars, scope)
+                                        Tab.FAVORITES -> FavoritesScreen({ openSearch("") }, openSettings, openPerson, onOpenDetails = { open(Screen.CallDetails(it)) }, snackbars = snackbars, messageScope = scope)
                                         Tab.RECENTS -> RecentsScreen(
                                             { openSearch("") },
                                             openSettings,
@@ -268,7 +278,7 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                             onSelecting = { selecting = it },
                                         )
                                         Tab.CONTACTS -> ContactsScreen({ openSearch("") }, openSettings, openPerson, snackbars, scope)
-                                        Tab.KEYPAD -> KeypadScreen(snackbars, messageScope = scope, onOpenSearch = openT9Results, onOpenPerson = openPerson)
+                                        Tab.KEYPAD -> KeypadScreen(snackbars, messageScope = scope, onOpenSearch = openT9Results, onOpenPerson = openPerson, onOpenDetails = { open(Screen.CallDetails(it)) })
                                     }
                                 }
                                 // The call bar over the navigation bar while a call exists (SPEC §3.4); snackbars stay above both.
@@ -292,7 +302,7 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                 }
                             }
                         }
-                        entry<Screen.Search> { key -> SearchScreen(key.query, key.t9, onBack = back, onOpenPerson = openPerson) }
+                        entry<Screen.Search> { key -> SearchScreen(key.query, key.t9, onBack = back, onOpenPerson = openPerson, onOpenDetails = { open(Screen.CallDetails(it)) }) }
                         entry<Screen.Person> { key ->
                             PersonScreen(
                                 key.lookupKey,
@@ -317,7 +327,7 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                 onOpenPerson = openPerson,
                                 onEditBeforeCalling = editBeforeCalling,
                                 onNoContactsApp = { scope.showMessage(snackbars, noContactsApp) },
-                                // Back to Recents, where the deleted calls can come back with Undo (SPEC §6.6)
+                                // Back where the page was opened from; the app-wide snackbar offers Undo there (SPEC §6.6)
                                 onDeleted = { ids ->
                                     if (stack.lastOrNull() == key) stack.removeAt(stack.lastIndex)
                                     deleteWithUndo(app.history, ids, ids.size, resources, snackbars, scope)

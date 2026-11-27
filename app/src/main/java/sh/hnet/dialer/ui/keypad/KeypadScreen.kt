@@ -82,7 +82,7 @@ import sh.hnet.dialer.ui.people.typeLabel
  * @param onOpenPerson A long press on a T9 match
  */
 @Composable
-fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, onOpenSearch: (String) -> Unit, onOpenPerson: (ContactRow) -> Unit, modifier: Modifier = Modifier) {
+fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, onOpenSearch: (String) -> Unit, onOpenPerson: (ContactRow) -> Unit, onOpenDetails: (String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val model: KeypadViewModel = viewModel()
     val calls = LocalCalls.current
@@ -131,13 +131,14 @@ fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, onO
                 Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Bottom, unbounded = true), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
                     problem?.let { PhoneProblemCard(it, onOpenAirplaneSettings = calls::openAirplaneSettings, modifier = Modifier.padding(horizontal = 16.dp)) }
                     // Not with an emergency number: it is called at once, nothing to choose (board 01)
-                    if (!emergency && matches.shown.isNotEmpty()) {
+                    if (!emergency && !matches.isEmpty) {
                         T9Results(
                             matches,
                             onAll = { onOpenSearch(input.text) },
                             // A call from T9 is a keypad call: the digits clear once it went out (as AOSP after a call from its search)
-                        onCall = { calls.call(it.number, fromKeypad = true) },
+                        onCall = { calls.call(it, fromKeypad = true) },
                             onOpenPerson = onOpenPerson,
+                            onOpenDetails = onOpenDetails,
                         )
                     }
                     // Only with a number (SPEC §5.3): not with an emergency number, not with a code

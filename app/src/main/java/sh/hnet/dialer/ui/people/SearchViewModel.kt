@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.data.BookState
+import sh.hnet.dialer.data.HistoryIndex
+import sh.hnet.dialer.model.CallStats
+import sh.hnet.dialer.model.HistoryMatch
 import sh.hnet.dialer.model.MatchKind
 import sh.hnet.dialer.model.NumberInput
 import sh.hnet.dialer.model.Search
@@ -30,13 +33,14 @@ import sh.hnet.dialer.model.T9Match
  *
  * @param callNumber The query as a number to call, when it reads as one: the first row then
  * @param noAccess Contacts can't be read: the access card stands in for their results
+ * @param history The history's numbers no contact has that hold the query's digits
  */
-data class SearchState(val query: String, val callNumber: String?, val results: List<SearchResult>, val noAccess: Boolean)
+data class SearchState(val query: String, val callNumber: String?, val results: List<SearchResult>, val noAccess: Boolean, val history: List<HistoryMatch> = emptyList())
 
 /**
  * The search page's field and results (SPEC §9): the contacts searched as Contacts searches them
  * (names, nicknames, phonetic names, companies, numbers with or without spaces and the country code),
- * in the list's order, names first. The history's numbers come with stage 3.
+ * in the list's order, names first; then the history's numbers no contact has, by their digits.
  *
  * @param initial The text the page opens with (T9's "All (n)": the typed digits)
  * @param t9 [initial] is the keypad's: until it is edited, the page lists what the keypad matched (T9), all of it
@@ -49,18 +53,26 @@ class SearchViewModel(application: Application, private val initial: String, pri
 
     private val query = snapshotFlow { field.text.toString() }
 
-    val state: StateFlow<SearchState?> = combine(app.contactBook.state, query.debounce(150)) { book, text -> book to text }
-        .mapLatest { (book, text) ->
+    /** The contacts and the history read together (once per read of either): T9's order and the history's numbers. */
+    private val index = combine(app.contactBook.state, app.history.state) { book, history -> book to history }
+        .mapLatest { (book, history) -> HistoryIndex.of(book, history, System.currentTimeMillis(), app.contactSource.region(), app.resources.configuration.locales[0]) }
+
+    val state: StateFlow<SearchState?> = combine(app.contactBook.state, index, query.debounce(150)) { book, index, text -> Triple(book, index, text) }
+        .mapLatest { (book, index, text) ->
             val q = text.trim()
             if (q.isEmpty()) return@mapLatest SearchState(q, null, emptyList(), noAccess = book is BookState.NoAccess)
             val number = if (Search.isNumberQuery(q)) NumberInput.of(q).text.takeIf { it.isNotEmpty() } else null
+            val countryCode = (book as? BookState.Ready)?.countryCode
+            // Only a query that reads as a number (as the contacts' numbers are searched); T9's digits as the keypad matched them
+            val asNumber = if (t9 && text == initial) T9.isQuery(q) else Search.isNumberQuery(q)
+            val history = if (asNumber) CallStats.findNumbers(index.unknownNumbers, q, countryCode) else emptyList()
             when (book) {
                 // Still reading: nothing yet rather than "No results"
                 BookState.Loading -> null
-                BookState.NoAccess -> SearchState(q, number, emptyList(), noAccess = true)
+                BookState.NoAccess -> SearchState(q, number, emptyList(), noAccess = true, history = history)
                 is BookState.Ready -> {
-                    val results = if (t9 && text == initial) T9.find(book.contacts, text, book.countryCode).map(::asResult) else Search.find(book.contacts, q, book.countryCode)
-                    SearchState(q, number, results, noAccess = false)
+                    val results = if (t9 && text == initial) T9.find(book.contacts, text, book.countryCode, index.scores).map(::asResult) else Search.find(book.contacts, q, book.countryCode)
+                    SearchState(q, number, results, noAccess = false, history = history)
                 }
             }
         }

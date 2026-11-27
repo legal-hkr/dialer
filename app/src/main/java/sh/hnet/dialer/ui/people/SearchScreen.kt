@@ -52,7 +52,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import sh.hnet.dialer.R
+import sh.hnet.dialer.calls.Caller
 import sh.hnet.dialer.model.ContactRow
+import sh.hnet.dialer.model.HistoryMatch
 import sh.hnet.dialer.model.MatchKind
 import sh.hnet.dialer.model.SearchResult
 import sh.hnet.dialer.ui.calls.LocalCalls
@@ -61,15 +63,16 @@ import sh.hnet.dialer.ui.components.EmptyState
 import sh.hnet.dialer.ui.components.TooltipIconButton
 import sh.hnet.dialer.ui.components.groupShapes
 import sh.hnet.dialer.ui.components.settingsRowColors
+import sh.hnet.dialer.ui.incall.CallerAvatar
 
 /**
  * Search (SPEC §9, board 03): one search for every destination, a page of its own over them, its
  * field as Contacts' and Music's (the arrow that closes it, Clear once there is text) with the keyboard
- * open. A query that reads as a number puts "Call …" first; the contacts follow in one group. Nothing
- * before typing.
+ * open. A query that reads as a number puts "Call …" first; the contacts follow in one group, then
+ * the history's numbers no contact has (a tap opens their calls). Nothing before typing.
  */
 @Composable
-fun SearchScreen(initial: String, t9: Boolean, onBack: () -> Unit, onOpenPerson: (ContactRow) -> Unit) {
+fun SearchScreen(initial: String, t9: Boolean, onBack: () -> Unit, onOpenPerson: (ContactRow) -> Unit, onOpenDetails: (String) -> Unit) {
     val application = LocalContext.current.applicationContext as Application
     val model = viewModel { SearchViewModel(application, initial, t9) }
     val state by model.state.collectAsStateWithLifecycle()
@@ -105,7 +108,7 @@ fun SearchScreen(initial: String, t9: Boolean, onBack: () -> Unit, onOpenPerson:
             )
             val current = state ?: return@Column
             if (current.query.isEmpty()) return@Column
-            if (current.results.isEmpty() && current.callNumber == null && !current.noAccess) {
+            if (current.results.isEmpty() && current.history.isEmpty() && current.callNumber == null && !current.noAccess) {
                 EmptyState(R.drawable.ic_search_off, stringResource(R.string.msg_no_results, current.query), Modifier.imePadding())
                 return@Column
             }
@@ -134,7 +137,23 @@ fun SearchScreen(initial: String, t9: Boolean, onBack: () -> Unit, onOpenPerson:
                         }) { calls.call(it) }
                     }
                 }
-                if (current.results.isEmpty() && !current.noAccess) {
+                if (current.history.isNotEmpty()) {
+                    item(key = "history") {
+                        Text(
+                            stringResource(R.string.title_search_history),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 32.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
+                        )
+                    }
+                    itemsIndexed(current.history, key = { _, it -> "h:${it.entry.numberKey}" }) { place, match ->
+                        HistoryResultRow(match, place, current.history.size, onOpen = {
+                            keyboard?.hide()
+                            onOpenDetails(match.entry.numberKey)
+                        }) { calls.call(match.entry.number) }
+                    }
+                }
+                if (current.results.isEmpty() && current.history.isEmpty() && !current.noAccess) {
                     item(key = "none") {
                         Text(
                             stringResource(R.string.msg_no_results, current.query),
@@ -221,4 +240,24 @@ private fun templateOf(kind: MatchKind): Int = when (kind) {
     MatchKind.COMPANY -> R.string.label_match_company
     // Names have no second line, numbers their own; the nickname's template stands for the rest
     MatchKind.NICKNAME, MatchKind.NAME, MatchKind.PHONE -> R.string.label_match_nickname
+}
+
+/** A number of the history no contact has (SPEC §9): the neutral avatar, the number with the match, its place or country; Call at the end. */
+@Composable
+private fun HistoryResultRow(match: HistoryMatch, place: Int, size: Int, onOpen: () -> Unit, onCall: () -> Unit) {
+    val number = match.entry.number
+    val where = match.entry.place
+    SegmentedListItem(
+        onClick = onOpen,
+        shapes = groupShapes(place, size),
+        colors = settingsRowColors(),
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = if (place < size - 1) 2.dp else 0.dp),
+        leadingContent = { CallerAvatar(match.entry.presentation, Caller(number, null, null, null), 40.dp) },
+        supportingContent = where?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        trailingContent = {
+            FilledTonalIconButton(onClick = onCall) { Icon(painterResource(R.drawable.ic_call), contentDescription = stringResource(R.string.content_description_call)) }
+        },
+    ) {
+        Text(highlighted(match.entry.display, match.range), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }

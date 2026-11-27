@@ -23,12 +23,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import sh.hnet.dialer.R
+import sh.hnet.dialer.calls.Caller
 import sh.hnet.dialer.model.ContactRow
+import sh.hnet.dialer.model.HistoryMatch
 import sh.hnet.dialer.model.PhoneEntry
 import sh.hnet.dialer.model.T9Match
 import sh.hnet.dialer.ui.components.Avatar
 import sh.hnet.dialer.ui.components.groupShapes
 import sh.hnet.dialer.ui.components.settingsRowColors
+import sh.hnet.dialer.ui.incall.CallerAvatar
 import sh.hnet.dialer.ui.people.highlighted
 import sh.hnet.dialer.ui.people.phoneLine
 
@@ -36,10 +39,11 @@ import sh.hnet.dialer.ui.people.phoneLine
  * T9's matches over the number (SPEC §5.4, board 01): "Results" with "All (n)", then up to three
  * segmented rows growing from the bottom, the best match nearest the number. A row's name and number
  * show the match in `primary`; the handset at its end says what a tap does: it calls the number shown.
- * A long press opens the person page.
+ * A long press opens the person page. The history's numbers no contact has come after the contacts
+ * (farther from the number): a tap calls, a long press opens their calls.
  */
 @Composable
-fun T9Results(matches: KeypadMatches, onAll: () -> Unit, onCall: (PhoneEntry) -> Unit, onOpenPerson: (ContactRow) -> Unit) {
+fun T9Results(matches: KeypadMatches, onAll: () -> Unit, onCall: (String) -> Unit, onOpenPerson: (ContactRow) -> Unit, onOpenDetails: (String) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -50,9 +54,11 @@ fun T9Results(matches: KeypadMatches, onAll: () -> Unit, onCall: (PhoneEntry) ->
             )
             TextButton(onClick = onAll) { Text(stringResource(R.string.button_all_results, matches.total)) }
         }
-        val rows = matches.shown.asReversed()
+        // Best nearest the number: the history's numbers on top, then the contacts, the best last
+        val count = matches.shown.size + matches.shownHistory.size
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
-            rows.forEachIndexed { index, match -> MatchRow(match, index, rows.size, onCall, onOpenPerson) }
+            matches.shownHistory.asReversed().forEachIndexed { index, match -> HistoryRow(match, index, count, onCall, onOpenDetails) }
+            matches.shown.asReversed().forEachIndexed { index, match -> MatchRow(match, matches.shownHistory.size + index, count, { onCall(it.number) }, onOpenPerson) }
         }
     }
 }
@@ -70,5 +76,23 @@ private fun MatchRow(match: T9Match, index: Int, count: Int, onCall: (PhoneEntry
         trailingContent = { Icon(painterResource(R.drawable.ic_call), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
     ) {
         Text(highlighted(row.name, match.nameRange), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A number of the history no contact has: the neutral avatar, the number with the match, its place or country. */
+@Composable
+private fun HistoryRow(match: HistoryMatch, index: Int, count: Int, onCall: (String) -> Unit, onOpenDetails: (String) -> Unit) {
+    val number = match.entry.number
+    val place = match.entry.place
+    SegmentedListItem(
+        onClick = { onCall(number) },
+        onLongClick = { onOpenDetails(match.entry.numberKey) },
+        shapes = groupShapes(index, count),
+        colors = settingsRowColors(),
+        leadingContent = { CallerAvatar(match.entry.presentation, Caller(number, null, null, null), 40.dp) },
+        supportingContent = place?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        trailingContent = { Icon(painterResource(R.drawable.ic_call), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+    ) {
+        Text(highlighted(match.entry.display, match.range), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

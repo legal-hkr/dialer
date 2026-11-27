@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import sh.hnet.dialer.about.WhatsNew
 import sh.hnet.dialer.model.NumberInput
+import sh.hnet.dialer.ui.CallBack
 import sh.hnet.dialer.ui.DestinationRequest
 import sh.hnet.dialer.ui.DialerApp
 import sh.hnet.dialer.ui.Tab
@@ -59,9 +60,17 @@ class MainActivity : ComponentActivity() {
                     null
                 }
             }
+            // A missed-call notification's Call back: Recents, and the call placed the app's way (SPEC §19.2) – only
+            // through the app's own non-exported entry, so no other app can make this one call a number
+            ACTION_CALL_BACK -> if (intent.component?.className == CALL_BACK_ENTRY) Tab.RECENTS else null
             else -> null
         } ?: return
-        request.value = DestinationRequest(tab, (request.value?.serial ?: 0) + 1)
+        val callBack = if (intent.action == ACTION_CALL_BACK && intent.component?.className == CALL_BACK_ENTRY) {
+            intent.getStringExtra(EXTRA_NUMBER)?.let { CallBack(it, intent.getLongArrayExtra(EXTRA_SEEN_IDS)?.toList().orEmpty()) }
+        } else {
+            null
+        }
+        request.value = DestinationRequest(tab, (request.value?.serial ?: 0) + 1, callBack)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,4 +101,14 @@ class MainActivity : ComponentActivity() {
 
     /** Before any destination was used: Recents for the default phone app, Contacts otherwise (SPEC §3.2). */
     private fun firstDestination(): Tab = if (getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER)) Tab.RECENTS else Tab.CONTACTS
+
+    companion object {
+        /** Call back from a missed-call notification: [EXTRA_NUMBER] called, [EXTRA_SEEN_IDS] (its missed calls) seen. */
+        const val ACTION_CALL_BACK = "sh.hnet.dialer.action.CALL_BACK"
+        const val EXTRA_NUMBER = "sh.hnet.dialer.extra.NUMBER"
+        const val EXTRA_SEEN_IDS = "sh.hnet.dialer.extra.SEEN_IDS"
+
+        /** The non-exported alias of this activity that Call back's notification opens (the manifest's activity-alias). */
+        const val CALL_BACK_ENTRY = "sh.hnet.dialer.CallBackEntry"
+    }
 }

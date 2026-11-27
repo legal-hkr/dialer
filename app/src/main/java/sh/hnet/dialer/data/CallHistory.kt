@@ -38,6 +38,7 @@ import sh.hnet.dialer.model.CallEntry
 import sh.hnet.dialer.model.CallKind
 import sh.hnet.dialer.model.MissedReason
 import sh.hnet.dialer.model.Presentation
+import sh.hnet.dialer.notify.MissedCallNotifications
 
 /** The call history as Recents and the details see it. */
 sealed interface HistoryState {
@@ -116,7 +117,7 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
     private suspend fun read(): List<CallEntry> = withContext(Dispatchers.IO) {
         val columns = arrayOf(
             Calls._ID, Calls.NUMBER, Calls.NUMBER_PRESENTATION, Calls.TYPE, Calls.DATE, Calls.DURATION,
-            Calls.PHONE_ACCOUNT_ID, Calls.FEATURES, Calls.NEW, Calls.MISSED_REASON, Calls.BLOCK_REASON,
+            Calls.PHONE_ACCOUNT_ID, Calls.FEATURES, Calls.NEW, Calls.IS_READ, Calls.MISSED_REASON, Calls.BLOCK_REASON,
         )
         val calls = ArrayList<CallEntry>()
         context.contentResolver.query(Calls.CONTENT_URI, columns, null, null, "${Calls.DATE} DESC")?.use { c ->
@@ -129,6 +130,7 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
             val account = c.getColumnIndexOrThrow(Calls.PHONE_ACCOUNT_ID)
             val features = c.getColumnIndexOrThrow(Calls.FEATURES)
             val new = c.getColumnIndexOrThrow(Calls.NEW)
+            val read = c.getColumnIndexOrThrow(Calls.IS_READ)
             val missed = c.getColumnIndexOrThrow(Calls.MISSED_REASON)
             val block = c.getColumnIndexOrThrow(Calls.BLOCK_REASON)
             while (c.moveToNext()) {
@@ -146,7 +148,8 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
                     hd = bits and Calls.FEATURES_HD_CALL != 0,
                     volte = bits and Calls.FEATURES_VOLTE != 0,
                     rtt = bits and Calls.FEATURES_RTT != 0,
-                    unseen = kind == CallKind.MISSED && c.getInt(new) == 1,
+                    // As Telecom counts them: new and not read (another app may have read it without clearing new)
+                    unseen = kind == CallKind.MISSED && c.getInt(new) == 1 && (c.isNull(read) || c.getInt(read) == 0),
                     missedReasons = if (kind == CallKind.MISSED) missedReasons(c.getLong(missed)) else emptyList(),
                     blockReason = if (kind == CallKind.BLOCKED) blockReason(c.getInt(block)) else null,
                 )
@@ -219,24 +222,42 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
     }
 
     /**
-     * The missed calls [ids] were seen (SPEC §6.3): no longer new, read; and the missed call
-     * notifications go (Telecom's count and ours).
+     * The missed calls not seen yet, newest first, without those a waiting delete hides: what the
+     * missed-call notifications show. Throws when the history can't be read.
      */
+    /** The calls a waiting delete (or one being carried out) keeps out of the lists. */
+    fun hiddenIds(): Set<Long> = hidden.value
+
+    suspend fun unseenMissed(includeHidden: Boolean = false): List<CallEntry> {
+        val gone = if (includeHidden) emptySet() else hidden.value
+        return read().filter { it.unseen && it.id !in gone }
+    }
+
+    /** The missed calls [ids] were seen (SPEC §6.3), in the background: see [markSeenNow]. */
     fun markSeen(ids: Collection<Long>) {
         if (ids.isEmpty()) return
-        scope.launch(Dispatchers.IO) {
-            try {
-                val values = ContentValues().apply {
-                    put(Calls.NEW, 0)
-                    put(Calls.IS_READ, 1)
-                }
-                for (chunk in ids.chunked(CHUNK)) {
-                    context.contentResolver.update(Calls.CONTENT_URI, values, "${Calls._ID} IN (${chunk.joinToString(",") { "?" }})", chunk.map { it.toString() }.toTypedArray())
-                }
-                cancelMissedCallsNotification()
-            } catch (_: Exception) {
-                // No write access or not the default phone app (any more): they stay new
+        scope.launch { markSeenNow(ids) }
+    }
+
+    /**
+     * The missed calls [ids] were seen: no longer new, read. The missed-call notifications follow at
+     * once (only taken down or updated, never posted again); when none is left new, Telecom's count
+     * goes back to 0 too.
+     */
+    suspend fun markSeenNow(ids: Collection<Long>) = withContext(Dispatchers.IO) {
+        try {
+            val values = ContentValues().apply {
+                put(Calls.NEW, 0)
+                put(Calls.IS_READ, 1)
             }
+            for (chunk in ids.chunked(CHUNK)) {
+                context.contentResolver.update(Calls.CONTENT_URI, values, "${Calls._ID} IN (${chunk.joinToString(",") { "?" }})", chunk.map { it.toString() }.toTypedArray())
+            }
+            if (MissedCallNotifications.sync(context, postNew = false)) cancelMissedCallsNotification()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // No write access or not the default phone app (any more): they stay new
         }
     }
 

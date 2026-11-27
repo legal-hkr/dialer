@@ -123,9 +123,7 @@ fun AccessCards(access: AccessHolder, modifier: Modifier = Modifier) {
     val askNotifications = rememberNotificationsAsk(access)
     if (state.role && state.notifications && state.fullScreen) return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!state.role) {
-            ProblemCard(R.drawable.ic_phone_disabled, stringResource(R.string.title_not_default), stringResource(R.string.msg_not_default), action = stringResource(R.string.button_set_default), onAction = askRole)
-        }
+        if (!state.role) RoleCard(askRole)
         if (!state.notifications) {
             ProblemCard(R.drawable.ic_notifications_off, stringResource(R.string.title_notifications_off), stringResource(R.string.msg_notifications_off), action = stringResource(R.string.button_allow), onAction = askNotifications)
         }
@@ -143,3 +141,17 @@ fun AccessCards(access: AccessHolder, modifier: Modifier = Modifier) {
 
 /** How long a role request without an answer keeps another one from going out. */
 private const val PENDING_MS = 60_000L
+
+/** Not the default phone app (SPEC §6.7, board 04): the card asking for the role, alone (Favorites, whose Frequently called needs the history). */
+@Composable
+fun RoleCard(access: AccessHolder, modifier: Modifier = Modifier) {
+    // Registered before the card may go: the contacts request that follows the role keeps its launcher
+    val ask = rememberRoleAsk(access)
+    if (access.state.role) return
+    RoleCard(ask, modifier)
+}
+
+@Composable
+private fun RoleCard(askRole: () -> Unit, modifier: Modifier = Modifier) {
+    ProblemCard(R.drawable.ic_phone_disabled, stringResource(R.string.title_not_default), stringResource(R.string.msg_not_default), modifier, action = stringResource(R.string.button_set_default), onAction = askRole)
+}

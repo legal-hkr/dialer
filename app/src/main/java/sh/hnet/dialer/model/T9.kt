@@ -87,11 +87,12 @@ object T9 {
     }
 
     /**
-     * The contacts matching [text] (keypad characters), best first: starred contacts, then the rest,
-     * each in the order given (the list's). A match in a name shows the contact's default number (else
-     * its first); a match in a number shows that number.
+     * The contacts matching [text] (keypad characters), best first (SPEC §5.4): starred contacts, then
+     * the rest by how often they were called ([scores], by contact id), each in the order given (the
+     * list's) otherwise. A match in a name shows the contact's default number (else its first); a match
+     * in a number shows that number.
      */
-    fun find(contacts: List<BookContact>, text: String, countryCode: String?): List<T9Match> {
+    fun find(contacts: List<BookContact>, text: String, countryCode: String?, scores: Map<Long, Int> = emptyMap()): List<T9Match> {
         if (!isQuery(text)) return emptyList()
         val digits = text.filter { it in '0'..'9' }
         // A number typed with its country code is matched as a number only
@@ -102,7 +103,8 @@ object T9 {
             val match = match(contact, digits, byName, countryCode) ?: continue
             if (contact.row.starred) starred += match else others += match
         }
-        return starred + others
+        // A stable sort: equal scores keep the list's order
+        return starred + others.sortedByDescending { scores[it.contact.row.id] ?: 0 }
     }
 
     private fun match(contact: BookContact, digits: String, byName: Boolean, countryCode: String?): T9Match? {

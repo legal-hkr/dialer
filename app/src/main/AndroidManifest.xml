@@ -87,6 +87,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Call back from a missed-call notification: the main activity under a name no other app may open (it places a call) -->
+        <activity-alias
+            android:name=".CallBackEntry"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
         <!-- The in-call screen: its own task over whatever was open and over the lock screen; gone from Recents when the call ends -->
         <activity
             android:name=".ui.incall.InCallActivity"
@@ -112,6 +118,21 @@
                 <action android:name="android.telecom.InCallService" />
             </intent-filter>
         </service>
+
+        <!-- Telecom hands missed calls to the default phone app (stage 3b, LOGIKA §6.7 point 10); sent from the system, so a system permission keeps other apps from sending it -->
+        <receiver
+            android:name=".notify.MissedCallsReceiver"
+            android:exported="true"
+            android:permission="android.permission.MODIFY_PHONE_STATE">
+            <intent-filter>
+                <action android:name="android.telecom.action.SHOW_MISSED_CALLS_NOTIFICATION" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The missed-call notifications' Call back and their dismissal -->
+        <receiver
+            android:name=".notify.MissedCallActionReceiver"
+            android:exported="false" />
 
         <!-- The call notification's Speaker, Hang up and Decline -->
         <receiver

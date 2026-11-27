@@ -253,4 +253,12 @@
     <string name="button_delete_from_history">Delete from history</string>
     <string name="title_no_call_log_access">No access to call history</string>
     <string name="msg_no_call_log_access">Recent calls aren’t shown. Calls still work.</string>
+    <string name="title_search_history">From call history</string>
+    <string name="title_often_called">Frequently called</string>
+    <string name="msg_empty_favorites_short">Star people in Contacts.</string>
+    <string name="label_channel_missed">Missed calls</string>
+    <string name="label_missed_call">Missed call</string>
+    <string name="label_missed_call_place">Missed call, %1$s</string>
+    <string name="label_missed_calls_count">Missed calls (%1$d)</string>
+    <string name="button_call_back">Call back</string>
 </resources>
