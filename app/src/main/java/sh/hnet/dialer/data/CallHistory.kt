@@ -1,0 +1,288 @@
+package sh.hnet.dialer.data
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.role.RoleManager
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.CallLog.Calls
+import android.telecom.TelecomManager
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import sh.hnet.dialer.model.BlockReason
+import sh.hnet.dialer.model.CallEntry
+import sh.hnet.dialer.model.CallKind
+import sh.hnet.dialer.model.MissedReason
+import sh.hnet.dialer.model.Presentation
+
+/** The call history as Recents and the details see it. */
+sealed interface HistoryState {
+    data object Loading : HistoryState
+    data object NoAccess : HistoryState
+
+    /** @param calls Newest first, without the calls a waiting delete hides */
+    data class Ready(val calls: List<CallEntry>) : HistoryState
+}
+
+/**
+ * The call history (LOGIKA §9.1): the whole of it read at once – the system keeps at most 500 calls,
+ * so no paging – when someone looks, again after every change (debounced 300 ms), kept a few seconds
+ * after the last screen stops looking. Deleting goes through Undo (as Contacts' delete queue): the
+ * calls leave the lists at once, the storage is told when the snackbar has gone.
+ */
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+class CallHistory(private val context: Context, private val scope: CoroutineScope) {
+    private val access = MutableStateFlow(hasAccess())
+
+    /** The calls the lists leave out: the waiting delete's, and those being deleted until the history is read again. */
+    private val hidden = MutableStateFlow<Set<Long>>(emptySet())
+
+    /** One delete with Undo; compared by identity, so deleting the same calls again is another delete. */
+    class Deletion internal constructor(val ids: Set<Long>)
+
+    private val _waiting = MutableStateFlow<Deletion?>(null)
+
+    /** The delete Undo can still take back; its snackbar goes once it doesn't wait any more (carried out on leaving, replaced). */
+    val waiting: StateFlow<Deletion?> = _waiting
+
+    private val changes = callbackFlow {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                trySend(Unit)
+            }
+        }
+        context.contentResolver.registerContentObserver(Calls.CONTENT_URI, true, observer)
+        awaitClose { context.contentResolver.unregisterContentObserver(observer) }
+    }
+
+    /** The calls read last, kept through a read that fails. */
+    private var last: List<CallEntry>? = null
+
+    val state: StateFlow<HistoryState> = access.flatMapLatest { granted ->
+        if (!granted) return@flatMapLatest flowOf(HistoryState.NoAccess)
+        val read = changes.debounce(300).onStart { emit(Unit) }.mapLatest {
+            try {
+                read().also { last = it }
+            } catch (_: SecurityException) {
+                // Access taken away while the app ran (the role lost)
+                last = null
+                access.value = false
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A history that fails to answer: what was read last stays
+                last ?: emptyList()
+            }
+        }
+        combine(read, hidden) { calls, gone ->
+            if (calls == null) HistoryState.NoAccess else HistoryState.Ready(if (gone.isEmpty()) calls else calls.filter { it.id !in gone })
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), HistoryState.Loading)
+
+    fun hasAccess(): Boolean = context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
+
+    /** Back on screen, or after the permission dialog or the role: access may have changed meanwhile. */
+    fun refreshAccess() {
+        access.value = hasAccess()
+    }
+
+    private suspend fun read(): List<CallEntry> = withContext(Dispatchers.IO) {
+        val columns = arrayOf(
+            Calls._ID, Calls.NUMBER, Calls.NUMBER_PRESENTATION, Calls.TYPE, Calls.DATE, Calls.DURATION,
+            Calls.PHONE_ACCOUNT_ID, Calls.FEATURES, Calls.NEW, Calls.MISSED_REASON, Calls.BLOCK_REASON,
+        )
+        val calls = ArrayList<CallEntry>()
+        context.contentResolver.query(Calls.CONTENT_URI, columns, null, null, "${Calls.DATE} DESC")?.use { c ->
+            val id = c.getColumnIndexOrThrow(Calls._ID)
+            val number = c.getColumnIndexOrThrow(Calls.NUMBER)
+            val presentation = c.getColumnIndexOrThrow(Calls.NUMBER_PRESENTATION)
+            val type = c.getColumnIndexOrThrow(Calls.TYPE)
+            val date = c.getColumnIndexOrThrow(Calls.DATE)
+            val duration = c.getColumnIndexOrThrow(Calls.DURATION)
+            val account = c.getColumnIndexOrThrow(Calls.PHONE_ACCOUNT_ID)
+            val features = c.getColumnIndexOrThrow(Calls.FEATURES)
+            val new = c.getColumnIndexOrThrow(Calls.NEW)
+            val missed = c.getColumnIndexOrThrow(Calls.MISSED_REASON)
+            val block = c.getColumnIndexOrThrow(Calls.BLOCK_REASON)
+            while (c.moveToNext()) {
+                val kind = kind(c.getInt(type)) ?: continue
+                val bits = c.getInt(features)
+                calls += CallEntry(
+                    id = c.getLong(id),
+                    number = c.getString(number).orEmpty(),
+                    presentation = presentation(c.getInt(presentation)),
+                    kind = kind,
+                    date = c.getLong(date),
+                    duration = c.getLong(duration),
+                    account = c.getString(account),
+                    wifi = bits and Calls.FEATURES_WIFI != 0,
+                    hd = bits and Calls.FEATURES_HD_CALL != 0,
+                    volte = bits and Calls.FEATURES_VOLTE != 0,
+                    rtt = bits and Calls.FEATURES_RTT != 0,
+                    unseen = kind == CallKind.MISSED && c.getInt(new) == 1,
+                    missedReasons = if (kind == CallKind.MISSED) missedReasons(c.getLong(missed)) else emptyList(),
+                    blockReason = if (kind == CallKind.BLOCKED) blockReason(c.getInt(block)) else null,
+                )
+            }
+        }
+        calls
+    }
+
+    /**
+     * Deletes [ids] with Undo: they leave the lists at once, the storage is told on [commit] (the
+     * snackbar gone, the app left). One delete waits at a time: the next one carries out the one
+     * before. Returns the delete, which [undo] and [commit] take, so the snackbar of an earlier delete
+     * never acts on a later one.
+     */
+    fun delete(ids: Collection<Long>): Deletion {
+        commit()
+        val deletion = Deletion(ids.toSet())
+        hidden.update { it + deletion.ids }
+        _waiting.value = deletion
+        return deletion
+    }
+
+    /** Takes [deletion] back, if it still waits. */
+    fun undo(deletion: Deletion) {
+        if (_waiting.value !== deletion) return
+        _waiting.value = null
+        hidden.update { it - deletion.ids }
+    }
+
+    /** Carries out [deletion] if it still waits; without one, whatever waits (the app left). */
+    fun commit(deletion: Deletion? = null) {
+        val current = _waiting.value ?: return
+        if (deletion != null && current !== deletion) return
+        _waiting.value = null
+        val ids = current.ids
+        scope.launch {
+            try {
+                remove(ids)
+                // The lists read the history again a moment after it changed; until then the calls stay out of sight
+                delay(LINGER_MS)
+            } catch (_: Exception) {
+                // Access gone or the storage refused: the calls show again, as they are still there
+            } finally {
+                hidden.update { it - ids }
+            }
+        }
+    }
+
+    /** Deletes [ids] at once, without Undo (the whole history, after the user confirmed it). */
+    fun deleteNow(ids: Collection<Long>) {
+        commit()
+        hidden.update { it + ids }
+        scope.launch {
+            try {
+                remove(ids.toSet())
+                delay(LINGER_MS)
+            } catch (_: Exception) {
+                // Refused: they show again
+            } finally {
+                hidden.update { it - ids.toSet() }
+            }
+        }
+    }
+
+    private suspend fun remove(ids: Set<Long>) = withContext(Dispatchers.IO) {
+        // In chunks: SQLite takes a limited number of arguments
+        for (chunk in ids.chunked(CHUNK)) {
+            context.contentResolver.delete(Calls.CONTENT_URI, "${Calls._ID} IN (${chunk.joinToString(",") { "?" }})", chunk.map { it.toString() }.toTypedArray())
+        }
+    }
+
+    /**
+     * The missed calls [ids] were seen (SPEC §6.3): no longer new, read; and the missed call
+     * notifications go (Telecom's count and ours).
+     */
+    fun markSeen(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            try {
+                val values = ContentValues().apply {
+                    put(Calls.NEW, 0)
+                    put(Calls.IS_READ, 1)
+                }
+                for (chunk in ids.chunked(CHUNK)) {
+                    context.contentResolver.update(Calls.CONTENT_URI, values, "${Calls._ID} IN (${chunk.joinToString(",") { "?" }})", chunk.map { it.toString() }.toTypedArray())
+                }
+                cancelMissedCallsNotification()
+            } catch (_: Exception) {
+                // No write access or not the default phone app (any more): they stay new
+            }
+        }
+    }
+
+    /** Telecom's missed call count and notification go: the default phone app may (the role stands in for MODIFY_PHONE_STATE). */
+    @SuppressLint("MissingPermission")
+    private fun cancelMissedCallsNotification() {
+        if (context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_DIALER) != true) return
+        context.getSystemService(TelecomManager::class.java)?.cancelMissedCallsNotification()
+    }
+
+    private companion object {
+        const val LINGER_MS = 1_000L
+        const val CHUNK = 500
+
+        fun kind(type: Int): CallKind? = when (type) {
+            Calls.INCOMING_TYPE -> CallKind.INCOMING
+            Calls.OUTGOING_TYPE -> CallKind.OUTGOING
+            Calls.MISSED_TYPE -> CallKind.MISSED
+            Calls.REJECTED_TYPE -> CallKind.REJECTED
+            Calls.BLOCKED_TYPE -> CallKind.BLOCKED
+            Calls.ANSWERED_EXTERNALLY_TYPE -> CallKind.ANSWERED_ELSEWHERE
+            Calls.VOICEMAIL_TYPE -> CallKind.VOICEMAIL
+            // A kind a later Android adds: left out rather than shown wrong
+            else -> null
+        }
+
+        fun presentation(value: Int): Presentation = when (value) {
+            Calls.PRESENTATION_RESTRICTED -> Presentation.RESTRICTED
+            Calls.PRESENTATION_PAYPHONE -> Presentation.PAYPHONE
+            Calls.PRESENTATION_UNKNOWN, Calls.PRESENTATION_UNAVAILABLE -> Presentation.UNKNOWN
+            else -> Presentation.ALLOWED
+        }
+
+        /** The public bits only (LOGIKA §9.5); unknown ones, as `0x800000` on the owner's phone, are left out. */
+        fun missedReasons(bits: Long): List<MissedReason> = buildList {
+            if (bits and Calls.USER_MISSED_DND_MODE != 0L) add(MissedReason.DO_NOT_DISTURB)
+            if (bits and Calls.USER_MISSED_LOW_RING_VOLUME != 0L) add(MissedReason.RINGER_LOW)
+            if (bits and Calls.USER_MISSED_SHORT_RING != 0L) add(MissedReason.RANG_BRIEFLY)
+            if (bits and Calls.USER_MISSED_CALL_SCREENING_SERVICE_SILENCED != 0L) add(MissedReason.SILENCED_BY_RULE)
+        }
+
+        fun blockReason(value: Int): BlockReason? = when (value) {
+            Calls.BLOCK_REASON_BLOCKED_NUMBER -> BlockReason.LIST
+            Calls.BLOCK_REASON_RESTRICTED_NUMBER, Calls.BLOCK_REASON_UNKNOWN_NUMBER -> BlockReason.RULE_PRIVATE
+            Calls.BLOCK_REASON_NOT_IN_CONTACTS -> BlockReason.RULE_NOT_IN_CONTACTS
+            else -> null
+        }
+    }
+}

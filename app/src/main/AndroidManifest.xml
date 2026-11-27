@@ -12,6 +12,9 @@
     <!-- The in-call service keeps the ongoing call notification as a foreground service of type phoneCall, which needs the dialer role (stage 2a, LOGIKA §6.7 point 5) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <!-- Recents and the call details read the call history and delete from it, and mark missed calls as seen (stage 3); the dialer role grants both -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
     <!-- The ongoing call notification; the dialer role grants it -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A ringing call opens the incoming screen over the lock screen and a dark screen (SPEC §12.1); the dialer role doesn't grant it (LOGIKA §6.7 point 6) -->

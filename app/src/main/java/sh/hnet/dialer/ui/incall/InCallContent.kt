@@ -241,14 +241,18 @@ private fun Hero(layout: InCallLayout, caller: Caller, modifier: Modifier, morph
 
 /** The caller's avatar: the contact's (SPEC §4.5), else the neutral one with what is known of the number. */
 @Composable
-internal fun CallerAvatar(call: CallModel, caller: Caller, size: Dp) {
+internal fun CallerAvatar(call: CallModel, caller: Caller, size: Dp) = CallerAvatar(call.presentation, caller, size)
+
+/** The same for a number given as [presentation] says (a call of the history). */
+@Composable
+fun CallerAvatar(presentation: Presentation, caller: Caller, size: Dp) {
     val contact = caller.contact
     if (contact != null) {
         val row = contact.row
         Avatar(row.name, row.lookupKey, row.photo, size, initials = row.initials, large = row.largePhoto)
         return
     }
-    val icon = when (call.presentation) {
+    val icon = when (presentation) {
         Presentation.RESTRICTED -> R.drawable.ic_visibility_off
         Presentation.PAYPHONE -> R.drawable.ic_call
         else -> R.drawable.ic_person

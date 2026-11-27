@@ -54,6 +54,8 @@ object PhoneNumbers {
      *
      * @param country The phone's country (the network's, else the SIM's, as Android gives it: "pl"), whose numbers count as domestic
      */
+    // The geocoder fills its prefix maps on first use without a lock: one caller at a time (the keypad on the main thread, Recents in the background)
+    @Synchronized
     fun place(number: String, country: String, locale: Locale): String? {
         val region = country.uppercase(Locale.ROOT)
         val parsed = try {
@@ -68,6 +70,18 @@ object PhoneNumbers {
         // A domestic landline without a known area comes back as the country (what any other region would be told): nothing to say then
         if (domestic && text == geocoder.getDescriptionForNumber(parsed, locale, UNKNOWN_REGION)) return null
         return text
+    }
+
+    /** The country of a valid [number] in the user's language ("Poland"), dialed from [country]; null when it can't be told. */
+    @Synchronized
+    fun countryName(number: String, country: String, locale: Locale): String? {
+        val parsed = try {
+            util.parse(number, country.uppercase(Locale.ROOT))
+        } catch (_: NumberParseException) {
+            return null
+        }
+        if (!util.isValidNumber(parsed)) return null
+        return geocoder.getDescriptionForNumber(parsed, locale, UNKNOWN_REGION).takeIf { it.isNotBlank() }
     }
 
     /** libphonenumber's "unknown region": every number is foreign to it, so the geocoder names the number's country. */

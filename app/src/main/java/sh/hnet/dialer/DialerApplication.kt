@@ -7,9 +7,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import sh.hnet.dialer.calls.CallStore
 import sh.hnet.dialer.calls.Calling
 import sh.hnet.dialer.calls.NoScreenWatch
+import sh.hnet.dialer.data.CallHistory
 import sh.hnet.dialer.data.ContactBook
 import sh.hnet.dialer.data.ContactSource
 import sh.hnet.dialer.model.NumberInput
+import sh.hnet.dialer.model.RecentsFilter
 import sh.hnet.dialer.notify.CallNotifications
 
 class DialerApplication : Application() {
@@ -28,6 +30,12 @@ class DialerApplication : Application() {
 
     /** The calls Telecom gave the in-call service (LOGIKA §6.1). */
     val calls: CallStore by lazy { CallStore(this) }
+
+    /** The call history (LOGIKA §9.1), for Recents, its badge and the details. */
+    val history: CallHistory by lazy { CallHistory(this, appScope) }
+
+    /** Recents' filter: remembered while the app runs, All after a restart (SPEC §6.1). */
+    val recentsFilter = MutableStateFlow(RecentsFilter.ALL)
 
     /** An emergency call this app placed that no screen shows (LOGIKA D7). */
     val noScreen: NoScreenWatch by lazy { NoScreenWatch(this) }

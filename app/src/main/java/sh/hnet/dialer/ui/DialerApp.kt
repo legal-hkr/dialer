@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -69,9 +70,17 @@ import sh.hnet.dialer.model.ListSettings
 import sh.hnet.dialer.model.NumberInput
 import sh.hnet.dialer.phone.Access
 import sh.hnet.dialer.ui.calls.CallHost
-import sh.hnet.dialer.ui.welcome.AccessCards
 import sh.hnet.dialer.ui.welcome.WizardScreen
-import sh.hnet.dialer.ui.welcome.rememberAccess
+import sh.hnet.dialer.ui.recents.CallDetailsScreen
+import sh.hnet.dialer.ui.recents.RecentsScreen
+import sh.hnet.dialer.ui.recents.deleteWithUndo
+import sh.hnet.dialer.data.HistoryState
+import sh.hnet.dialer.model.Recents
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import sh.hnet.dialer.ui.calls.CallViewModel
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.calls.showMessage
@@ -195,6 +204,11 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
     }
     // The navigation bar's height (with the system's navigation area), which snackbars stay above on the destinations
     var barHeight by remember { mutableStateOf(0.dp) }
+    val resources = LocalResources.current
+    // Recents is selecting: no navigation bar meanwhile
+    var selecting by remember { mutableStateOf(false) }
+    // A delete waiting for its Undo is carried out when the app leaves (as Contacts)
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.history.commit() }
 
     if (wizard) {
         WizardScreen(onDone = {
@@ -245,16 +259,21 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                 ) { current ->
                                     when (current) {
                                         Tab.FAVORITES -> FavoritesScreen({ openSearch("") }, openSettings, openPerson, snackbars, scope)
-                                        // Recents comes with stage 3; the access cards are already its (SPEC §20, LOGIKA D3)
-                                        Tab.RECENTS -> PlaceholderScreen({ openSearch("") }, openSettings) {
-                                            AccessCards(rememberAccess(), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                                        }
+                                        Tab.RECENTS -> RecentsScreen(
+                                            { openSearch("") },
+                                            openSettings,
+                                            onOpenDetails = { open(Screen.CallDetails(it)) },
+                                            snackbars = snackbars,
+                                            messageScope = scope,
+                                            onSelecting = { selecting = it },
+                                        )
                                         Tab.CONTACTS -> ContactsScreen({ openSearch("") }, openSettings, openPerson, snackbars, scope)
                                         Tab.KEYPAD -> KeypadScreen(snackbars, messageScope = scope, onOpenSearch = openT9Results, onOpenPerson = openPerson)
                                     }
                                 }
-                                // The call bar over the navigation bar while a call exists (SPEC §3.4); snackbars stay above both
-                                Column(Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } }) {
+                                // The call bar over the navigation bar while a call exists (SPEC §3.4); snackbars stay above both.
+                                // Both hidden while Recents selects (its floating toolbar takes the bottom, SPEC §6.5)
+                                if (!selecting) Column(Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } }) {
                                     CallBar()
                                     ShortNavigationBar {
                                         Tab.entries.forEach { item ->
@@ -262,7 +281,10 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                             ShortNavigationBarItem(
                                                 selected = selected,
                                                 onClick = { select(item) },
-                                                icon = { Icon(painterResource(if (selected) item.selectedIcon else item.icon), contentDescription = null) },
+                                                icon = {
+                                                    val icon = painterResource(if (selected) item.selectedIcon else item.icon)
+                                                    if (item == Tab.RECENTS) RecentsTabIcon(icon) else Icon(icon, contentDescription = null)
+                                                },
                                                 label = { Text(stringResource(item.label), maxLines = 1) },
                                             )
                                         }
@@ -286,6 +308,20 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                 },
                                 onNoContactsApp = { scope.showMessage(snackbars, noContactsApp) },
                                 onEditBeforeCalling = editBeforeCalling,
+                            )
+                        }
+                        entry<Screen.CallDetails> { key ->
+                            CallDetailsScreen(
+                                key.key,
+                                onBack = { if (stack.lastOrNull() == key) stack.removeAt(stack.lastIndex) },
+                                onOpenPerson = openPerson,
+                                onEditBeforeCalling = editBeforeCalling,
+                                onNoContactsApp = { scope.showMessage(snackbars, noContactsApp) },
+                                // Back to Recents, where the deleted calls can come back with Undo (SPEC §6.6)
+                                onDeleted = { ids ->
+                                    if (stack.lastOrNull() == key) stack.removeAt(stack.lastIndex)
+                                    deleteWithUndo(app.history, ids, ids.size, resources, snackbars, scope)
+                                },
                             )
                         }
                         entry<Screen.Settings> {
@@ -316,7 +352,7 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                 // One host for every page: above the navigation bar on the destinations, above the system's area elsewhere
                 val onHome = stack.lastOrNull() == Screen.Home
                 val systemBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).padding(bottom = if (onHome) barHeight else systemBar)) { data ->
+                SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).padding(bottom = if (!onHome) systemBar else if (selecting) systemBar + 88.dp else barHeight)) { data ->
                     Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
                 }
             }
@@ -326,3 +362,14 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
 
 /** A failure notice older than this is not shown (the user came back to the app later). */
 private const val FAILURE_FRESH_MS = 10_000L
+
+/** Recents' tab icon with the new missed calls' count (SPEC §6.3), until they are seen; reads the history itself, so a change redraws only the icon. */
+@Composable
+private fun RecentsTabIcon(icon: Painter) {
+    val app = LocalContext.current.applicationContext as DialerApplication
+    val history by app.history.state.collectAsStateWithLifecycle()
+    val unseen = (history as? HistoryState.Ready)?.calls?.let(Recents::unseenCount) ?: 0
+    BadgedBox(badge = { if (unseen > 0) Badge { Text(unseen.toString()) } }) {
+        Icon(icon, contentDescription = null)
+    }
+}

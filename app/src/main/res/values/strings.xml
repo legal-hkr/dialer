@@ -37,7 +37,6 @@
         <item quantity="other">Version %1$s, %2$d changes</item>
     </plurals>
     <string name="whats_new_updated_snackbar">Updated to %1$s</string>
-    <string name="msg_in_development">In development.</string>
     <!-- Destinations and the keypad (stage 1a, SPEC §25.1–§25.4) -->
     <string name="label_nav_favorites">Favorites</string>
     <string name="label_nav_recents">Recents</string>
@@ -192,4 +191,66 @@
     <string name="title_full_screen_off">Full-screen calls are off</string>
     <string name="msg_full_screen_off">On a locked phone an incoming call would show only as a small notification.</string>
     <string name="button_allow_full_screen">Allow full-screen calls</string>
+    <string name="button_call">Call</string>
+    <string name="button_delete">Delete</string>
+    <string name="button_undo">Undo</string>
+    <string name="label_add_short">Add</string>
+    <string name="button_copy">Copy</string>
+    <string name="label_name_with_count">%1$s (%2$d)</string>
+    <string name="label_duration_s">%1$d s</string>
+    <string name="label_duration_min_s">%1$d min %2$d s</string>
+    <string name="label_duration_h_min">%1$d h %2$d min</string>
+    <string name="label_filter_all">All</string>
+    <string name="label_filter_missed">Missed</string>
+    <string name="label_filter_received">Received</string>
+    <string name="label_filter_outgoing">Outgoing</string>
+    <string name="label_filter_blocked">Blocked</string>
+    <string name="label_filter_voicemail">Voicemail</string>
+    <string name="label_today">Today</string>
+    <string name="label_yesterday">Yesterday</string>
+    <string name="content_description_incoming">Incoming</string>
+    <string name="content_description_outgoing">Outgoing</string>
+    <string name="content_description_missed">Missed</string>
+    <string name="content_description_rejected">Rejected</string>
+    <string name="content_description_blocked">Blocked</string>
+    <string name="content_description_answered_elsewhere">Answered on another device</string>
+    <string name="content_description_voicemail">Voicemail</string>
+    <string name="msg_empty_recents">No calls yet.</string>
+    <string name="msg_empty_missed">No missed calls.</string>
+    <string name="msg_empty_received">No received calls.</string>
+    <string name="msg_empty_outgoing">No outgoing calls.</string>
+    <string name="msg_empty_blocked">No blocked calls.</string>
+    <string name="msg_empty_voicemail">No voicemail.</string>
+    <string name="msg_call_deleted">Call deleted</string>
+    <string name="msg_calls_deleted">Calls deleted (%1$d)</string>
+    <string name="title_selected">Selected: %1$d</string>
+    <string name="content_description_select_all">Select all</string>
+    <string name="content_description_close_selection">Close selection</string>
+    <string name="content_description_copy_numbers">Copy numbers</string>
+    <string name="title_delete_all_history">Delete all call history?</string>
+    <string name="msg_delete_all_history">Calls will be deleted from this phone and from all apps that use the call history. This can’t be undone.</string>
+    <string name="label_open_person">Contact</string>
+    <string name="label_edit_number">Edit number</string>
+    <string name="title_calls">Calls</string>
+    <string name="label_call_incoming">Incoming, %1$s</string>
+    <string name="label_call_outgoing">Outgoing, %1$s</string>
+    <string name="label_call_missed">Missed</string>
+    <string name="label_call_rejected">Rejected</string>
+    <string name="label_call_blocked">Blocked</string>
+    <string name="label_call_answered_elsewhere">Answered on another device</string>
+    <string name="label_call_voicemail">Voicemail, %1$s</string>
+    <string name="label_feature_volte" translatable="false">VoLTE</string>
+    <string name="label_feature_wifi" translatable="false">Wi-Fi</string>
+    <string name="label_feature_hd" translatable="false">HD</string>
+    <string name="label_feature_rtt" translatable="false">RTT</string>
+    <string name="label_missed_dnd">Do Not Disturb</string>
+    <string name="label_missed_ringer_low">ringer too quiet</string>
+    <string name="label_missed_rang_briefly">rang briefly</string>
+    <string name="label_missed_silenced_rule">silenced by a rule</string>
+    <string name="label_blocked_list">blocked numbers list</string>
+    <string name="label_blocked_rule_hidden">rule: private numbers</string>
+    <string name="label_blocked_rule_unknown">rule: not in contacts</string>
+    <string name="button_delete_from_history">Delete from history</string>
+    <string name="title_no_call_log_access">No access to call history</string>
+    <string name="msg_no_call_log_access">Recent calls aren’t shown. Calls still work.</string>
 </resources>

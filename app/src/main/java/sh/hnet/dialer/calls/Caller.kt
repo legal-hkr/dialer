@@ -28,13 +28,20 @@ object Callers {
      * [call]'s caller with the contacts read so far ([book]); [region] is the phone's country, for
      * an unknown number's formatting and place.
      */
-    fun of(context: Context, call: CallModel, book: BookState, region: String): Caller {
-        if (call.presentation == Presentation.RESTRICTED) return Caller(context.getString(R.string.label_hidden_number), null, null, null)
-        if (call.presentation == Presentation.PAYPHONE) return Caller(context.getString(R.string.label_payphone), null, null, null)
-        val number = call.number?.takeIf { it.isNotBlank() } ?: return Caller(context.getString(R.string.label_unknown_caller), null, null, null)
-        val owner = (book as? BookState.Ready)?.let { PhoneBook.owner(it.contacts, number) }
-        if (owner != null) {
-            val (contact, phone) = owner
+    fun of(context: Context, call: CallModel, book: BookState, region: String): Caller = of(context, call.number, call.presentation, book, region)
+
+    /** The same for a number ([given]) shown as [presentation] says (a call of the history). */
+    fun of(context: Context, given: String?, presentation: Presentation, book: BookState, region: String): Caller =
+        of(context, given, presentation, region) { number -> (book as? BookState.Ready)?.let { PhoneBook.owner(it.contacts, number) } }
+
+    /** The same with the contact found by [owner] (an index built once for many numbers). */
+    fun of(context: Context, given: String?, presentation: Presentation, region: String, owner: (String) -> Pair<BookContact, PhoneEntry>?): Caller {
+        if (presentation == Presentation.RESTRICTED) return Caller(context.getString(R.string.label_hidden_number), null, null, null)
+        if (presentation == Presentation.PAYPHONE) return Caller(context.getString(R.string.label_payphone), null, null, null)
+        val number = given?.takeIf { it.isNotBlank() } ?: return Caller(context.getString(R.string.label_unknown_caller), null, null, null)
+        val found = owner(number)
+        if (found != null) {
+            val (contact, phone) = found
             val type = typeLabel(context.resources, phone.type, phone.label)
             val detail = if (type.isEmpty()) phone.display else context.getString(R.string.label_match_phone, type, phone.display)
             val kind = if (phone.type != 0) type.lowercase(context.resources.configuration.locales[0]) else type

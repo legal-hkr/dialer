@@ -25,6 +25,9 @@ sealed interface Screen : NavKey {
     /** A person's page (SPEC §7.2), by the lookup key that follows the contact through syncs and joins. */
     @Serializable data class Person(val lookupKey: String, val id: Long) : Screen
 
+    /** A number's calls (SPEC §6.6), by the number's key. */
+    @Serializable data class CallDetails(val key: String) : Screen
+
     @Serializable data object SettingsAppearance : Screen
     @Serializable data object Settings : Screen
     @Serializable data object SettingsAbout : Screen

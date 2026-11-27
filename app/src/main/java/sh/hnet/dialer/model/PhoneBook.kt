@@ -57,6 +57,19 @@ object PhoneBook {
         return null
     }
 
+    /**
+     * [owner] for many numbers at once (Recents' rows): every contact's numbers by their key, the
+     * first contact in [contacts]' order winning, as [owner] does.
+     */
+    fun ownerIndex(contacts: List<BookContact>): Map<String, Pair<BookContact, PhoneEntry>> {
+        val index = HashMap<String, Pair<BookContact, PhoneEntry>>()
+        for (contact in contacts) for (phone in contact.phones) {
+            val key = numberKey(phone.number)
+            if (key.length >= MIN_OWNER_DIGITS) index.putIfAbsent(key, contact to phone)
+        }
+        return index
+    }
+
     /** Shorter numbers (service numbers, extensions) say nothing about whose they are. */
     private const val MIN_OWNER_DIGITS = 6
 }
