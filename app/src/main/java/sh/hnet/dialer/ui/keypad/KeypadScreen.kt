@@ -66,12 +66,12 @@ import sh.hnet.dialer.model.ContactRow
 import sh.hnet.dialer.model.DialAction
 import sh.hnet.dialer.model.PhoneBook
 import sh.hnet.dialer.model.PhoneEntry
+import sh.hnet.dialer.phone.PhoneProblem
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.calls.showMessage
+import sh.hnet.dialer.ui.components.ProblemCard
 import sh.hnet.dialer.ui.people.ContactIntents
 import sh.hnet.dialer.ui.people.typeLabel
-import sh.hnet.dialer.phone.PhoneProblem
-import sh.hnet.dialer.ui.components.ProblemCard
 
 /**
  * The Keypad destination (SPEC §5, board 01): the results area (the phone's problem card, T9's matches,

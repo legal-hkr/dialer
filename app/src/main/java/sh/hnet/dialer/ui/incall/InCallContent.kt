@@ -36,14 +36,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -87,6 +86,8 @@ import sh.hnet.dialer.model.Presentation
 import sh.hnet.dialer.model.StateLine
 import sh.hnet.dialer.model.Tile
 import sh.hnet.dialer.ui.components.Avatar
+import sh.hnet.dialer.ui.components.DialogConfirmButton
+import sh.hnet.dialer.ui.components.DialogDismissButton
 import sh.hnet.dialer.ui.components.LocalAvatarColors
 import sh.hnet.dialer.ui.components.ProblemCard
 
@@ -335,7 +336,8 @@ private fun FailedPanel(call: CallModel, onClose: () -> Unit, onCallAgain: () ->
             end?.description.orEmpty(),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            FilledTonalButton(onClick = onClose) { Text(stringResource(R.string.button_close)) }
+            // As a dialog's pair (the owner, 27 Nov 2026; decisions-m3 item 6): the screen interrupts as a dialog does
+            OutlinedButton(onClick = onClose) { Text(stringResource(R.string.button_close)) }
             if (!call.number.isNullOrBlank()) {
                 Button(onClick = onCallAgain) {
                     Icon(painterResource(R.drawable.ic_call), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
@@ -356,8 +358,8 @@ private fun WaitingTonesDialog(tones: String, onSend: () -> Unit, onCancel: () -
         icon = { Icon(painterResource(R.drawable.ic_dialpad), contentDescription = null) },
         title = { Text(stringResource(R.string.title_send_tones)) },
         text = { Text(tones, style = MaterialTheme.typography.headlineSmall.tabular()) },
-        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.button_cancel)) } },
-        confirmButton = { TextButton(onClick = onSend) { Text(stringResource(R.string.button_send)) } },
+        dismissButton = { DialogDismissButton(onClick = onCancel) { Text(stringResource(R.string.button_cancel)) } },
+        confirmButton = { DialogConfirmButton(onClick = onSend) { Text(stringResource(R.string.button_send)) } },
     )
 }
 

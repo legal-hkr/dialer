@@ -11,9 +11,11 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,6 +79,8 @@ private fun ChoiceRow(shapes: ListItemShapes, title: String, first: String, seco
                         checked = second == value,
                         onCheckedChange = { if (it) onChoose(value) },
                         shapes = if (index == 0) ButtonGroupDefaults.connectedLeadingButtonShapes() else ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                        // One container level above the row (the owner, 27 Nov 2026; decisions-m3 item 4): M3's unchecked surfaceContainer is the row's own color, so the choice not taken vanished into it
+                        colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
                         modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
                     ) {
                         Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)

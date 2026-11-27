@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -26,10 +25,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
@@ -37,11 +35,17 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,12 +55,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +72,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.launch
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
+import sh.hnet.dialer.calls.Caller
 import sh.hnet.dialer.calls.Callers
 import sh.hnet.dialer.data.HistoryState
 import sh.hnet.dialer.model.CallEntry
@@ -179,7 +184,7 @@ private fun DeleteGroup(onDelete: () -> Unit) {
  * offers Copy number and Edit before calling.
  */
 @Composable
-private fun Hero(first: CallEntry, caller: sh.hnet.dialer.calls.Caller, number: String?, onEditBeforeCalling: (String) -> Unit) {
+private fun Hero(first: CallEntry, caller: Caller, number: String?, onEditBeforeCalling: (String) -> Unit) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
@@ -232,8 +237,10 @@ private fun Hero(first: CallEntry, caller: sh.hnet.dialer.calls.Caller, number: 
 }
 
 /**
- * The actions (SPEC §6.6): connected buttons 72 dp tall, the icon over its label – Call (filled),
- * Message (with an SMS app), Add or Contact, Copy, Edit number – in exactly this order.
+ * The actions (SPEC §6.6) as Contacts' quick actions (the owner, 27 Nov 2026; decisions-m3 item 1):
+ * icon-only tonal pills of equal width, 56 dp high, 8 dp apart, each a full pill and a little squarer
+ * while pressed, the name in a tooltip – Call, Message (with an SMS app), Add or Contact, Copy, Edit
+ * number, in this order.
  */
 @Composable
 private fun Actions(number: String, contact: ContactRow?, onOpenPerson: (ContactRow) -> Unit, onEditBeforeCalling: (String) -> Unit, onNoContactsApp: () -> Unit) {
@@ -243,7 +250,7 @@ private fun Actions(number: String, contact: ContactRow?, onOpenPerson: (Contact
     val scope = rememberCoroutineScope()
     val message = remember(number) { ContactIntents.message(context, number) }
     val actions = buildList {
-        add(Action(R.drawable.ic_call_filled, R.string.button_call, primary = true) { calls.call(number) })
+        add(Action(R.drawable.ic_call, R.string.button_call) { calls.call(number) })
         message?.let { add(Action(R.drawable.ic_sms, R.string.button_message) { ContactIntents.send(context, it) }) }
         if (contact != null) {
             add(Action(R.drawable.ic_contacts, R.string.label_open_person) { onOpenPerson(contact) })
@@ -256,41 +263,35 @@ private fun Actions(number: String, contact: ContactRow?, onOpenPerson: (Contact
         })
         add(Action(R.drawable.ic_dialpad, R.string.label_edit_number) { onEditBeforeCalling(number) })
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        actions.forEachIndexed { i, action -> ActionButton(action, i, actions.size) }
-    }
-}
-
-private class Action(@param:DrawableRes val icon: Int, val label: Int, val primary: Boolean = false, val onClick: () -> Unit)
-
-/** One connected button: outer corners 20, inner 6 (SPEC §6.6); pressed, the group's own pressed shapes. */
-@Composable
-private fun RowScope.ActionButton(action: Action, index: Int, count: Int) {
-    val outer = 20.dp
-    val inner = 6.dp
-    val (shape: Shape, pressed: Shape) = when (index) {
-        0 -> RoundedCornerShape(outer, inner, inner, outer) to ButtonGroupDefaults.connectedLeadingButtonPressShape
-        count - 1 -> RoundedCornerShape(inner, outer, outer, inner) to ButtonGroupDefaults.connectedTrailingButtonPressShape
-        else -> RoundedCornerShape(inner) to ButtonGroupDefaults.connectedMiddleButtonPressShape
-    }
-    val modifier = Modifier.weight(1f).height(72.dp)
-    val padding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-    val content: @Composable RowScope.() -> Unit = {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(24.dp))
-            Text(stringResource(action.label), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        actions.forEach { action ->
+            val label = stringResource(action.label)
+            // The weight on a box of the row itself, as in Contacts: given to the tooltip's wrapper it didn't reach the row
+            Box(Modifier.weight(1f)) {
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                    tooltip = { PlainTooltip { Text(label) } },
+                    state = rememberTooltipState(),
+                ) {
+                    FilledTonalButton(
+                        onClick = action.onClick,
+                        // As the in-call buttons: 16 dp while pressed
+                        shapes = ButtonDefaults.shapes(shape = CircleShape, pressedShape = RoundedCornerShape(16.dp)),
+                        modifier = Modifier.fillMaxWidth().height(56.dp).semantics { contentDescription = label },
+                    ) {
+                        Icon(painterResource(action.icon), contentDescription = null)
+                    }
+                }
+            }
         }
     }
-    if (action.primary) {
-        Button(onClick = action.onClick, shapes = ButtonDefaults.shapes(shape, pressed), modifier = modifier, contentPadding = padding, content = content)
-    } else {
-        FilledTonalButton(onClick = action.onClick, shapes = ButtonDefaults.shapes(shape, pressed), modifier = modifier, contentPadding = padding, content = content)
-    }
 }
+
+private class Action(@param:DrawableRes val icon: Int, val label: Int, val onClick: () -> Unit)
 
 /** One call (SPEC §6.6): its direction, its kind with the length, and the day, time and what the history says. */
 @Composable
-private fun CallRow(call: CallEntry, today: LocalDate, day: LocalDate, shapes: androidx.compose.material3.ListItemShapes) {
+private fun CallRow(call: CallEntry, today: LocalDate, day: LocalDate, shapes: ListItemShapes) {
     SegmentedListItem(
         shapes = shapes,
         colors = settingsRowColors(),

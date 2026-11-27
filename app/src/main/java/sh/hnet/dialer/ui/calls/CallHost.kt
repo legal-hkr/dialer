@@ -8,7 +8,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +20,8 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import sh.hnet.dialer.R
+import sh.hnet.dialer.ui.components.DialogConfirmButton
+import sh.hnet.dialer.ui.components.DialogDismissButton
 
 /** The activity's calls, for every screen that places one; provided by the shell. */
 val LocalCalls = staticCompositionLocalOf<CallViewModel> { error("No CallViewModel provided") }
@@ -68,9 +69,9 @@ fun CallHost(calls: CallViewModel, snackbars: SnackbarHostState, messageScope: C
             icon = { Icon(painterResource(R.drawable.ic_voicemail), contentDescription = null) },
             title = { Text(stringResource(R.string.title_no_voicemail_number)) },
             text = { Text(stringResource(R.string.msg_no_voicemail_number)) },
-            dismissButton = { TextButton(onClick = { noVoicemailNumber = false }) { Text(stringResource(R.string.button_cancel)) } },
+            dismissButton = { DialogDismissButton(onClick = { noVoicemailNumber = false }) { Text(stringResource(R.string.button_cancel)) } },
             confirmButton = {
-                TextButton(onClick = {
+                DialogConfirmButton(onClick = {
                     noVoicemailNumber = false
                     calls.openVoicemailSettings()
                 }) { Text(stringResource(R.string.button_open_settings)) }

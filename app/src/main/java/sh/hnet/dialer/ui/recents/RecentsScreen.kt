@@ -4,6 +4,7 @@ package sh.hnet.dialer.ui.recents
 
 import android.Manifest
 import android.content.ClipData
+import android.content.res.Resources
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,32 +16,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.platform.LocalConfiguration
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
-import sh.hnet.dialer.data.BookState
-import sh.hnet.dialer.model.PhoneBook
-import sh.hnet.dialer.model.PhoneNumbers
-import sh.hnet.dialer.model.RecentDay
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -52,28 +42,31 @@ import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -92,19 +85,29 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
 import sh.hnet.dialer.calls.Caller
 import sh.hnet.dialer.calls.Callers
+import sh.hnet.dialer.data.BookState
 import sh.hnet.dialer.data.CallHistory
 import sh.hnet.dialer.data.HistoryState
+import sh.hnet.dialer.model.PhoneBook
+import sh.hnet.dialer.model.PhoneNumbers
 import sh.hnet.dialer.model.Presentation
+import sh.hnet.dialer.model.RecentDay
 import sh.hnet.dialer.model.RecentRow
 import sh.hnet.dialer.model.Recents
 import sh.hnet.dialer.model.RecentsFilter
 import sh.hnet.dialer.ui.HomeSearchBar
 import sh.hnet.dialer.ui.calls.LocalCalls
+import sh.hnet.dialer.ui.components.DialogConfirmButton
+import sh.hnet.dialer.ui.components.DialogDismissButton
 import sh.hnet.dialer.ui.components.EmptyState
 import sh.hnet.dialer.ui.components.ProblemCard
 import sh.hnet.dialer.ui.components.SwipeToRemove
@@ -251,7 +254,7 @@ fun RecentsScreen(
  * has gone. The snackbar acts only on its own delete, and goes once that delete no longer waits
  * (carried out when the app left, replaced by another): an Undo that can't undo is never offered.
  */
-fun deleteWithUndo(history: CallHistory, ids: List<Long>, count: Int, resources: android.content.res.Resources, snackbars: SnackbarHostState, messageScope: CoroutineScope) {
+fun deleteWithUndo(history: CallHistory, ids: List<Long>, count: Int, resources: Resources, snackbars: SnackbarHostState, messageScope: CoroutineScope) {
     val deletion = history.delete(ids)
     val message = if (count == 1) resources.getString(R.string.msg_call_deleted) else resources.getString(R.string.msg_calls_deleted, count)
     messageScope.launch {
@@ -419,7 +422,7 @@ private fun HistoryRow(
     kind: String?,
     selected: Boolean,
     selecting: Boolean,
-    shapes: androidx.compose.material3.ListItemShapes,
+    shapes: ListItemShapes,
     onToggle: (Long) -> Unit,
     onOpen: (RecentRow) -> Unit,
 ) {
@@ -536,13 +539,13 @@ private fun SelectionToolbar(
             title = { Text(stringResource(R.string.title_delete_all_history)) },
             text = { Text(stringResource(R.string.msg_delete_all_history)) },
             confirmButton = {
-                TextButton(onClick = {
+                DialogConfirmButton(onClick = {
                     asking = false
                     onDone()
                     onDeleteAll(ids)
-                }) { Text(stringResource(R.string.button_delete), color = MaterialTheme.colorScheme.error) }
+                }, destructive = true) { Text(stringResource(R.string.button_delete)) }
             },
-            dismissButton = { TextButton(onClick = { asking = false }) { Text(stringResource(R.string.button_cancel)) } },
+            dismissButton = { DialogDismissButton(onClick = { asking = false }) { Text(stringResource(R.string.button_cancel)) } },
         )
     }
 }

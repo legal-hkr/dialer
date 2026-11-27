@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,15 +43,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -65,22 +70,13 @@ import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
 import sh.hnet.dialer.about.WhatsNew
 import sh.hnet.dialer.calls.CallStore
+import sh.hnet.dialer.data.HistoryState
 import sh.hnet.dialer.model.ContactRow
 import sh.hnet.dialer.model.ListSettings
 import sh.hnet.dialer.model.NumberInput
+import sh.hnet.dialer.model.Recents
 import sh.hnet.dialer.phone.Access
 import sh.hnet.dialer.ui.calls.CallHost
-import sh.hnet.dialer.ui.welcome.WizardScreen
-import sh.hnet.dialer.ui.recents.CallDetailsScreen
-import sh.hnet.dialer.ui.recents.RecentsScreen
-import sh.hnet.dialer.ui.recents.deleteWithUndo
-import sh.hnet.dialer.data.HistoryState
-import sh.hnet.dialer.model.Recents
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import sh.hnet.dialer.ui.calls.CallViewModel
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.calls.showMessage
@@ -92,14 +88,18 @@ import sh.hnet.dialer.ui.people.ContactsScreen
 import sh.hnet.dialer.ui.people.FavoritesScreen
 import sh.hnet.dialer.ui.people.PersonScreen
 import sh.hnet.dialer.ui.people.SearchScreen
-import sh.hnet.dialer.ui.settings.AppearanceScreen
+import sh.hnet.dialer.ui.recents.CallDetailsScreen
+import sh.hnet.dialer.ui.recents.RecentsScreen
+import sh.hnet.dialer.ui.recents.deleteWithUndo
 import sh.hnet.dialer.ui.settings.AboutScreen
 import sh.hnet.dialer.ui.settings.AppLicenseScreen
+import sh.hnet.dialer.ui.settings.AppearanceScreen
 import sh.hnet.dialer.ui.settings.LanguageScreen
 import sh.hnet.dialer.ui.settings.LicensesScreen
 import sh.hnet.dialer.ui.settings.ResetScreen
 import sh.hnet.dialer.ui.settings.SettingsRootScreen
 import sh.hnet.dialer.ui.settings.WhatsNewScreen
+import sh.hnet.dialer.ui.welcome.WizardScreen
 
 /** A destination asked for from outside (a `tel:` link, the dial intent): shown over whatever was open; [serial] tells two equal requests apart. */
 data class DestinationRequest(val tab: Tab, val serial: Int)

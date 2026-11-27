@@ -6,20 +6,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import sh.hnet.dialer.BuildConfig
 import sh.hnet.dialer.R
 import sh.hnet.dialer.phone.Access
 import sh.hnet.dialer.phone.SystemDialer
-import sh.hnet.dialer.ui.components.SettingsLinkRow
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.components.SettingsGroup
 import sh.hnet.dialer.ui.components.SettingsGroupHeader
-import sh.hnet.dialer.ui.components.SystemDialerCard
+import sh.hnet.dialer.ui.components.SettingsLinkRow
 import sh.hnet.dialer.ui.components.SettingsNavigationRow
 import sh.hnet.dialer.ui.components.SettingsPage
+import sh.hnet.dialer.ui.components.SystemDialerCard
 
 /**
  * The Settings root (opened from the home, so with Back), grouped as the family's: the app's own pages
