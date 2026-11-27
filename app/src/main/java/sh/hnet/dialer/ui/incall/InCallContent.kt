@@ -118,15 +118,23 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
     }
     val call = layout.call
     val region = remember { app.contactSource.region() }
-    val caller = remember(call.number, call.presentation, book) { Callers.of(context, call, book, region) }
+    // A conference has no number of its own: "Conference (3)" names it (the keypad's row, the morph)
+    val ownName = conferenceName(layout.sizes[call.id] ?: 0)
+    val caller = if (call.conference) Caller(ownName, null, null, null) else remember(call.number, call.presentation, book) { Callers.of(context, call, book, region) }
+    // A held or going-on conference is named by its own participants (a hosted IMS conference has no address)
+    val named: (CallModel) -> Caller = { other -> if (other.conference) Caller(conferenceName(context, layout.sizes[other.id] ?: 0), null, null, null) else Callers.of(context, other, book, region) }
+    val held = layout.held
+    val heldCaller = remember(held?.number, held?.presentation, held?.conference, held?.let { layout.sizes[it.id] }, book) { held?.let(named) }
+    val participantCallers = remember(layout.participants, book) { layout.participants.map { it to Callers.of(context, it, book, region) } }
+    var participantsOpen by rememberSaveable(call.id) { mutableStateOf(false) }
     val going = layout.other
-    val goingCaller = remember(going?.number, going?.presentation, book) { going?.let { Callers.of(context, it, book, region) } }
+    val goingCaller = remember(going?.number, going?.presentation, going?.conference, going?.let { layout.sizes[it.id] }, book) { going?.let(named) }
     var keypad by rememberSaveable(call.id) { mutableStateOf(false) }
     // The tones sent in each call, shown again when the keypad comes back (SPEC §13.5), also after another call rang in between
     val sentTones = remember { mutableStateMapOf<Long, String>() }
     // The system asked for the keypad (onBringToForeground with the dialpad)
     // The keypad belongs to a call going on (one call or an emergency call; never the board, whose call is out of reach)
-    val keypadFits = (layout.layout == Layout.CALL || layout.layout == Layout.EMERGENCY) && call.id != InCallScreen.NO_SCREEN_ID
+    val keypadFits = (layout.layout == Layout.CALL || layout.layout == Layout.CONFERENCE || layout.layout == Layout.EMERGENCY) && call.id != InCallScreen.NO_SCREEN_ID
     LaunchedEffect(keypadRequests) { if (keypadRequests > 0 && keypadFits) keypad = true }
     // Touched since the call failed: the card stays (a touch during the call doesn't count)
     var touched by remember(call.id, layout.layout) { mutableStateOf(false) }
@@ -147,6 +155,23 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
     // Back hides the keypad, not the call (SPEC §13.5); on an ended call it closes at once (closed by the user: no snackbar, SPEC §10.3)
     BackHandler(enabled = keypad && keypadFits) { keypad = false }
     BackHandler(enabled = !keypad && layout.finishAfterMs != null) { done(false) }
+    // The conference's participants (SPEC §14.3)
+    if (participantsOpen && layout.layout == Layout.CONFERENCE && call.live) {
+        val limit = remember(call.id) { store.conferenceLimit(call.id) }
+        ParticipantsSheet(
+            layout,
+            participantCallers,
+            limit,
+            canAddCall = snapshot.canAddCall,
+            onAdd = {
+                participantsOpen = false
+                addCall(context)
+            },
+            onSeparate = store::separate,
+            onHangUp = store::hangUpParticipant,
+            onClose = { participantsOpen = false },
+        )
+    }
     // A wait (;) in the number: the rest of the tones go only when the user says so
     call.waitingTones?.let { tones -> WaitingTonesDialog(tones, onSend = { store.continueTones(call.id, true) }, onCancel = { store.continueTones(call.id, false) }) }
 
@@ -183,17 +208,21 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                                 onDecline = { store.decline(call.id) },
                             )
                             else -> Column(Modifier.fillMaxSize()) {
+                                // Two calls (SPEC §14.2): the held one in its row over the call going on
+                                if (held != null && heldCaller != null) HeldRow(held, heldCaller) { store.swap(call.id, held.id) }
                                 when {
                                     call.id == InCallScreen.NO_SCREEN_ID -> EmergencyHero(layout, Modifier.weight(1f)) { NoScreenNotice() }
                                     layout.layout == Layout.EMERGENCY -> EmergencyHero(layout, Modifier.weight(1f))
-                                    else -> Hero(layout, caller, Modifier.weight(1f), morph)
+                                    layout.layout == Layout.CONFERENCE -> ConferenceHero(layout, participantCallers, Modifier.weight(1f))
+                                    // Smaller with a held call above it, to fit (SPEC §14.2)
+                                    else -> Hero(layout, caller, Modifier.weight(1f), morph, avatar = if (held != null) 120.dp else 144.dp)
                                 }
                                 when (layout.layout) {
                                     Layout.FAILED -> FailedPanel(call, onClose = { done(false) }, onCallAgain = {
                                         // With the SIM the failed call used; the card stays until the new call takes the screen over
                                         if (!store.callAgain(call)) done(false)
                                     })
-                                    else -> CallControlGrid(layout, snapshot.audio, snapshot.muted, store, onKeypad = { keypad = true }, onAddCall = { addCall(context) }, morph = morph)
+                                    else -> CallControlGrid(layout, snapshot.audio, snapshot.muted, store, onKeypad = { keypad = true }, onAddCall = { addCall(context) }, onParticipants = { participantsOpen = true }, morph = morph)
                                 }
                             }
                         }
@@ -223,11 +252,11 @@ private fun addCall(context: Context) {
  * number's place), the state line and the marks.
  */
 @Composable
-private fun Hero(layout: InCallLayout, caller: Caller, modifier: Modifier, morph: Morph?) {
+private fun Hero(layout: InCallLayout, caller: Caller, modifier: Modifier, morph: Morph?, avatar: Dp = 144.dp) {
     val call = layout.call
     Column(modifier.fillMaxWidth().padding(top = 20.dp, start = 24.dp, end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(176.dp).clip(MaterialShapes.Cookie12Sided.toShape()).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-            Box(Modifier.morph(morph, MORPH_AVATAR, scale = true)) { CallerAvatar(call, caller, 144.dp) }
+        Box(Modifier.size(cookieFor(avatar)).clip(MaterialShapes.Cookie12Sided.toShape()).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Box(Modifier.morph(morph, MORPH_AVATAR, scale = true)) { CallerAvatar(call, caller, avatar) }
         }
         Spacer(Modifier.height(16.dp))
         Text(caller.name, style = MaterialTheme.typography.headlineLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.morph(morph, MORPH_NAME, scale = true))

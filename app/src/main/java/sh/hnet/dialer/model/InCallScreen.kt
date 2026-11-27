@@ -2,8 +2,8 @@ package sh.hnet.dialer.model
 
 import java.util.Locale
 
-/** The in-call screen's tiles (SPEC §4.3), in the grid's order. RTT comes with stage 6, Swap, Merge and Participants with 4a. */
-enum class Tile { MUTE, KEYPAD, AUDIO, HOLD, ADD_CALL }
+/** The in-call screen's tiles (SPEC §4.3, §14.2, §14.3), in the grid's order. RTT comes with stage 6. */
+enum class Tile { MUTE, KEYPAD, AUDIO, HOLD, ADD_CALL, SWAP, MERGE, PARTICIPANTS }
 
 /** A shown tile: whether it works now and whether it is on. A tile the call never offers isn't in the list at all. */
 data class TileState(val tile: Tile, val enabled: Boolean, val checked: Boolean)
@@ -25,11 +25,11 @@ sealed interface StateLine {
 }
 
 /**
- * Which of the screen's layouts shows: one call (§13), a call ringing alone (§12.1), a call ringing
- * while another goes on (§14.1), an emergency call (§14.4), a failed call (§10.3). Two calls and the
- * conference come with 4a.
+ * Which of the screen's layouts shows: one call (§13; with a held call over it, two calls §14.2), a
+ * conference (§14.3), a call ringing alone (§12.1), a call ringing while another goes on (§14.1), an
+ * emergency call (§14.4), a failed call (§10.3).
  */
-enum class Layout { CALL, INCOMING, WAITING, EMERGENCY, FAILED }
+enum class Layout { CALL, CONFERENCE, INCOMING, WAITING, EMERGENCY, FAILED }
 
 /**
  * The in-call screen for one moment (LOGIKA §6.1: a pure function of the calls).
@@ -39,6 +39,9 @@ enum class Layout { CALL, INCOMING, WAITING, EMERGENCY, FAILED }
  * @param finishAfterMs The screen closes itself after this long (ended 1.5 s, failed 5 s); null while the call goes on
  * @param other Call waiting: the call going on, shown above the ringing one
  * @param holdAndAnswer Call waiting: the call going on can be held (else answering ends it, so only End and answer is offered)
+ * @param held Two calls (§14.2): the held one, in its row over the call going on
+ * @param participants A conference's participants still in it
+ * @param sizes Each conference's participants still in it, by the conference: its name ("Conference (3)"), wherever it shows
  */
 data class InCallLayout(
     val call: CallModel,
@@ -49,6 +52,9 @@ data class InCallLayout(
     val finishAfterMs: Long?,
     val other: CallModel? = null,
     val holdAndAnswer: Boolean = false,
+    val held: CallModel? = null,
+    val participants: List<CallModel> = emptyList(),
+    val sizes: Map<Long, Int> = emptyMap(),
 )
 
 object InCallScreen {
@@ -89,8 +95,11 @@ object InCallScreen {
         return calls.lastOrNull { it.phase == CallPhase.HOLDING }
     }
 
-    fun of(calls: List<CallModel>, audio: AudioState, muted: Boolean, canAddCall: Boolean): InCallLayout? {
+    fun of(all: List<CallModel>, audio: AudioState, muted: Boolean, canAddCall: Boolean): InCallLayout? {
+        // A conference's participants are its own, not calls of the screen
+        val calls = all.filter { !it.participant }
         val call = primary(calls) ?: return null
+        val sizes = sizes(all)
         if (call.phase == CallPhase.DISCONNECTED) {
             val failed = isFailure(call.end)
             val seconds = if (call.connectedAt > 0 && call.endedAt >= call.connectedAt) (call.endedAt - call.connectedAt) / 1000 else null
@@ -99,12 +108,14 @@ object InCallScreen {
                 when {
                     failed -> Layout.FAILED
                     call.emergency -> Layout.EMERGENCY
+                    call.conference -> Layout.CONFERENCE
                     else -> Layout.CALL
                 },
                 StateLine.Ended(seconds),
-                tiles(call, audio, muted, canAddCall).map { it.copy(enabled = false) },
+                tiles(call, audio, muted, canAddCall, held = null).map { it.copy(enabled = false) },
                 endEnabled = false,
                 finishAfterMs = if (failed) FAILED_MS else ENDED_MS,
+                sizes = sizes,
             )
         }
         val state = when (call.phase) {
@@ -115,20 +126,33 @@ object InCallScreen {
             CallPhase.DISCONNECTING, CallPhase.DISCONNECTED -> StateLine.Ending
         }
         val ending = call.phase == CallPhase.DISCONNECTING
-        val tiles = tiles(call, audio, muted, canAddCall).let { list -> if (ending) list.map { it.copy(enabled = false) } else list }
+        // Two calls: the other one held while this one goes on (or is being placed, or – mid-swap – is held too); not while it is being merged
+        val held = if (call.phase == CallPhase.RINGING) null else calls.lastOrNull { it.live && it.id != call.id && it.phase == CallPhase.HOLDING && !it.merging }
+        val participants = if (call.conference) all.filter { it.parentId == call.id && it.live } else emptyList()
+        val tiles = tiles(call, audio, muted, canAddCall, held, participants.isNotEmpty()).let { list -> if (ending) list.map { it.copy(enabled = false) } else list }
         if (call.phase == CallPhase.RINGING) {
             // The call going on while this one rings: the active one, else any other (held, being placed)
             // A call already ending isn't one going on: the new call rings alone
             val others = calls.filter { it.live && it.id != call.id && it.phase != CallPhase.RINGING && it.phase != CallPhase.DISCONNECTING }
             val other = others.lastOrNull { it.phase == CallPhase.ACTIVE } ?: others.lastOrNull()
-                ?: return InCallLayout(call, Layout.INCOMING, state, tiles, endEnabled = true, finishAfterMs = null)
+                ?: return InCallLayout(call, Layout.INCOMING, state, tiles, endEnabled = true, finishAfterMs = null, sizes = sizes)
             // One call to hold (a second held call is more than a phone line keeps)
             val holdAndAnswer = others.size == 1 && (other.phase == CallPhase.HOLDING || other.canHold)
-            return InCallLayout(call, Layout.WAITING, state, tiles, endEnabled = true, finishAfterMs = null, other = other, holdAndAnswer = holdAndAnswer)
+            return InCallLayout(call, Layout.WAITING, state, tiles, endEnabled = true, finishAfterMs = null, other = other, holdAndAnswer = holdAndAnswer, sizes = sizes)
         }
-        val layout = if (call.emergency) Layout.EMERGENCY else Layout.CALL
-        return InCallLayout(call, layout, state, tiles, endEnabled = !ending, finishAfterMs = null)
+        val layout = when {
+            call.emergency -> Layout.EMERGENCY
+            call.conference -> Layout.CONFERENCE
+            else -> Layout.CALL
+        }
+        return InCallLayout(call, layout, state, tiles, endEnabled = !ending, finishAfterMs = null, held = held, participants = participants, sizes = sizes)
     }
+
+    /** Each conference's participants still in it (a leaving one no longer counts). */
+    fun sizes(all: List<CallModel>): Map<Long, Int> = all.filter { it.live && it.parentId != null }.groupingBy { it.parentId!! }.eachCount()
+
+    /** Whether a conference's participants can be shown and managed: the network sends them (SPEC §14.3; AOSP's Manage conference). */
+    private fun manageable(call: CallModel, participants: Boolean): Boolean = call.conference && (call.canManage || participants)
 
     /**
      * An emergency call this app placed that runs with no screen (LOGIKA D7): the emergency layout
@@ -148,7 +172,7 @@ object InCallScreen {
      * only these, as Speaker, Keypad, Mute); Hold when the call can ever be held, Add call always. While
      * dialing only the first three work.
      */
-    private fun tiles(call: CallModel, audio: AudioState, muted: Boolean, canAddCall: Boolean): List<TileState> {
+    private fun tiles(call: CallModel, audio: AudioState, muted: Boolean, canAddCall: Boolean, held: CallModel?, hasParticipants: Boolean = false): List<TileState> {
         val connected = call.phase == CallPhase.ACTIVE || call.phase == CallPhase.HOLDING
         val list = mutableListOf(
             TileState(Tile.MUTE, enabled = call.canMute, checked = muted),
@@ -156,11 +180,22 @@ object InCallScreen {
             TileState(Tile.AUDIO, enabled = audio.routes.size > 1, checked = audio.checked),
         )
         if (call.emergency) return list.reversed()
+        // Two calls (§14.2): Hold becomes Swap, Add call becomes Merge (only when the network merges them)
+        if (held != null) {
+            // Not while a merge is under way: the calls are on their way into one
+            list += TileState(Tile.SWAP, enabled = connected && !call.merging, checked = false)
+            if (call.canMerge) list += TileState(Tile.MERGE, enabled = connected && !call.merging, checked = false)
+            // A conference with a call held beside it keeps its participants
+            if (manageable(call, hasParticipants)) list += TileState(Tile.PARTICIPANTS, enabled = connected, checked = false)
+            return list
+        }
         if (call.supportsHold || call.canHold || call.phase == CallPhase.HOLDING) {
             val holding = call.phase == CallPhase.HOLDING
             list += TileState(Tile.HOLD, enabled = holding || (call.phase == CallPhase.ACTIVE && call.canHold), checked = holding)
         }
-        list += TileState(Tile.ADD_CALL, enabled = connected && canAddCall, checked = false)
+        // A conference (§14.3): Add call becomes Participants
+        // A conference whose participants aren't known (no event package) keeps Add call
+        list += if (manageable(call, hasParticipants)) TileState(Tile.PARTICIPANTS, enabled = connected, checked = false) else TileState(Tile.ADD_CALL, enabled = connected && canAddCall, checked = false)
         return list
     }
 

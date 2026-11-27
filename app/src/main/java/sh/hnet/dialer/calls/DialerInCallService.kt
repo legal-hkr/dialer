@@ -26,6 +26,7 @@ import sh.hnet.dialer.model.InCallScreen
 import sh.hnet.dialer.model.RouteType
 import sh.hnet.dialer.notify.CallNotifications
 import sh.hnet.dialer.ui.incall.InCallActivity
+import sh.hnet.dialer.ui.incall.conferenceName
 
 /**
  * The app's in-call service (LOGIKA §6), bound by Telecom while this app is the default phone app and
@@ -56,16 +57,26 @@ class DialerInCallService : InCallService() {
             // The contacts are read while a call exists, for its name and avatar
             val region = app.contactSource.region()
             combine(app.calls.state, app.contactBook.state, app.preferences.listSettings, app.calls.screenShown) { snapshot, book, settings, shown ->
-                val call = InCallScreen.primary(snapshot.live)
+                // The screen's calls, not a conference's participants
+                val call = InCallScreen.primary(snapshot.live.filter { !it.participant })
                 // The screen goes dark at the ear while the sound is in the earpiece and the call is being placed or under way
                 val atEar = call != null && call.phase in setOf(CallPhase.CONNECTING, CallPhase.DIALING, CallPhase.ACTIVE) && snapshot.audio.current?.type == RouteType.EARPIECE
                 proximity(atEar)
                 // Only what the notification shows: the system drops updates past five a second, so nothing else may cause one
                 call?.let {
-                    val trimmed = it.copy(waitingTones = null, canMute = true, canHold = false, supportsHold = false, wifi = false, hd = false, emergency = false, forwarded = false, forwardedFrom = null)
+                    // Only what the notification shows: nothing else may rebuild it
+                    val trimmed = it.copy(
+                        waitingTones = null, canMute = true, canHold = false, supportsHold = false, wifi = false, hd = false, emergency = false, forwarded = false, forwardedFrom = null,
+                        canMerge = false, canSeparate = false, canHangUpParticipant = false, canAddParticipant = false, canManage = false, merging = false,
+                    )
                     // A ringing call pops up only while its screen isn't in front
                     val headsUp = it.phase == CallPhase.RINGING && !shown
-                    Ongoing(trimmed, Callers.of(this@DialerInCallService, it, book, region), settings.avatarColors, headsUp)
+                    val caller = if (it.conference) {
+                        Caller(conferenceName(this@DialerInCallService, snapshot.live.count { child -> child.parentId == it.id }), null, null, null)
+                    } else {
+                        Callers.of(this@DialerInCallService, it, book, region)
+                    }
+                    Ongoing(trimmed, caller, settings.avatarColors, headsUp)
                 }
             }
                 .distinctUntilChanged()
@@ -173,7 +184,8 @@ class DialerInCallService : InCallService() {
         // Placed from anywhere (this app, another app, a link): the in-call screen opens. A ringing call opens it through its
         // notification's full-screen intent (locked, screen off) or pops up over what the user is doing (SPEC §12.2) – unless
         // the notification can't, which must never leave a ringing call with nothing to answer it on
-        if (model.live && (model.phase != CallPhase.RINGING || ringingNeedsScreen())) openScreen()
+        // Not for a conference's participant or the conference itself: those come and go while the screen is the user's to open
+        if (model.live && !model.participant && !model.conference && (model.phase != CallPhase.RINGING || ringingNeedsScreen())) openScreen()
     }
 
     /**

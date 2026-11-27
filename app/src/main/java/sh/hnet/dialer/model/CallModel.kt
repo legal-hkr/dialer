@@ -39,6 +39,15 @@ data class EndReason(val code: Int, val label: String?, val description: String?
  * @param waitingTones The digits after a wait (`;`) in the number, which Telephony sends only once the user agrees; null when nothing waits
  * @param forwarded An incoming call the network forwarded to this phone
  * @param forwardedFrom The number it was forwarded from, when the network gave it
+ * @param conference The call is a conference (its participants are calls whose [parentId] is this one)
+ * @param parentId The conference this call is a participant of (kept while a leaving participant ends)
+ * @param provisional A participant Telecom adds before it names its conference (no parent yet)
+ * @param canMerge It can be merged with the other call (or the other call into this conference)
+ * @param canSeparate A participant that can be taken out of its conference into a call of its own
+ * @param canHangUpParticipant A participant the conference can hang up on alone
+ * @param canAddParticipant A conference the network adds people to
+ * @param canManage A conference whose participants are known and managed (the network sends them)
+ * @param merging A merge with this call is under way (the network's word): Merge and Swap wait
  */
 data class CallModel(
     val id: Long,
@@ -58,8 +67,20 @@ data class CallModel(
     val waitingTones: String? = null,
     val forwarded: Boolean = false,
     val forwardedFrom: String? = null,
+    val conference: Boolean = false,
+    val parentId: Long? = null,
+    val canMerge: Boolean = false,
+    val canSeparate: Boolean = false,
+    val canHangUpParticipant: Boolean = false,
+    val canAddParticipant: Boolean = false,
+    val provisional: Boolean = false,
+    val canManage: Boolean = false,
+    val merging: Boolean = false,
 ) {
     val live: Boolean get() = phase != CallPhase.DISCONNECTED
+
+    /** A conference's participant, not a call of the screen. */
+    val participant: Boolean get() = parentId != null || provisional
 }
 
 /** The kinds of audio output a call can use (`CallEndpoint`'s types; a car kit is not told apart). */

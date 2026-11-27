@@ -2,9 +2,11 @@ package sh.hnet.dialer.calls
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.OutcomeReceiver
+import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.CallEndpoint
 import android.telecom.CallEndpointException
@@ -86,6 +88,22 @@ class CallStore(private val app: DialerApplication) {
         override fun onStateChanged(call: Call, state: Int) = changed(call)
         override fun onDetailsChanged(call: Call, details: Call.Details) = changed(call)
 
+        // Merging and splitting: who is whose participant, and what can be merged
+        override fun onParentChanged(call: Call, parent: Call?) = changed(call)
+        override fun onChildrenChanged(call: Call, children: List<Call>) = changed(call)
+        override fun onConferenceableCallsChanged(call: Call, conferenceableCalls: List<Call>) = changed(call)
+
+        // A merge under way and its end (the network's word, as AOSP's dialer reads it): Merge and Swap wait meanwhile
+        override fun onConnectionEvent(call: Call, event: String, extras: Bundle?) {
+            val id = ids[call] ?: return
+            when (event) {
+                Connection.EVENT_MERGE_START -> merging += id
+                Connection.EVENT_MERGE_COMPLETE, Connection.EVENT_CALL_MERGE_FAILED -> merging -= id
+                else -> return
+            }
+            publish()
+        }
+
         // A wait (`;`) in the number: the rest goes only once the user agrees (the screen asks)
         override fun onPostDialWait(call: Call, remainingPostDialSequence: String) {
             val id = ids[call] ?: return
@@ -95,6 +113,21 @@ class CallStore(private val app: DialerApplication) {
     }
 
     private val waitingTones = HashMap<Long, String>()
+
+    /** Calls that were a conference's participants (their end is the conference's, not the screen's), with the conference they were in last. */
+    private val participants = HashMap<Long, Long>()
+
+    /** Calls a merge is under way with. */
+    private val merging = HashSet<Long>()
+
+    /** When each conference came to be (first seen as one): its time runs from the merge (SPEC §14.3), not from its host call's start. */
+    private val conferenceSince = HashMap<Long, Long>()
+
+    /** Calls seen active before they were conferences (one the other side made a conference of). */
+    private val plainCalls = HashSet<Long>()
+
+    /** Participants Telecom added before naming their conference, since when (elapsed time). */
+    private val provisionalSince = HashMap<Long, Long>()
 
     fun attach(service: InCallService) {
         this.service = service
@@ -118,6 +151,11 @@ class CallStore(private val app: DialerApplication) {
         }
         live.clear()
         ids.clear()
+        participants.clear()
+        merging.clear()
+        conferenceSince.clear()
+        plainCalls.clear()
+        provisionalSince.clear()
         endpoints = emptyMap()
         audio = AudioState()
         muted = false
@@ -156,6 +194,19 @@ class CallStore(private val app: DialerApplication) {
         waitingTones.remove(id)
         silenced.remove(id)
         answerPending()
+        merging.remove(id)
+        // A participant leaving a conference is no ended call of the screen, nor is a call merged into one (IMS ends the originals so;
+        // DisconnectCause.REASON_IMS_MERGED_SUCCESSFULLY isn't public, its value is)
+        // (Telephony may append its own cause: "IMS_MERGED_SUCCESSFULLY, …")
+        if (id in participants || call.details.disconnectCause?.reason?.contains(MERGED) == true) {
+            participants.remove(id)
+            forget(id)
+            emergency.remove(id)
+            endedAt.remove(id)
+            accounts.remove(id)
+            publish()
+            return
+        }
         // The last word on it: shown as ended until its screen is done (a safety net drops it after a minute)
         val last = model(id, call).let { if (it.phase == CallPhase.DISCONNECTED) it else it.copy(phase = CallPhase.DISCONNECTED, endedAt = System.currentTimeMillis()) }
         ended[id] = last
@@ -171,6 +222,9 @@ class CallStore(private val app: DialerApplication) {
     }
 
     private fun forget(id: Long): Boolean {
+        conferenceSince.remove(id)
+        plainCalls.remove(id)
+        provisionalSince.remove(id)
         if (ended.remove(id) == null) return false
         safetyDrops.remove(id)?.let(main::removeCallbacks)
         emergency.remove(id)
@@ -256,6 +310,24 @@ class CallStore(private val app: DialerApplication) {
             else -> Presentation.ALLOWED
         }
         val cause = details.disconnectCause
+        val current = call.parent?.let { ids[it] }
+        if (current != null) participants[id] = current
+        val ending = details.state == Call.STATE_DISCONNECTING || details.state == Call.STATE_DISCONNECTED
+        // A participant goes on alone (a GSM conference falls apart under two, the network splits it): a call of the screen again
+        if (current == null && !ending) participants.remove(id)
+        // A leaving participant is taken out of its conference before it ends: still its conference's
+        val parent = current ?: if (ending) participants[id] else null
+        // Telecom adds a participant it already knows before it names its conference (new, then active, then given its parent):
+        // not a call of the screen from its first sighting until the parent comes, for a moment at most
+        if (current == null && details.state == Call.STATE_NEW && details.can(Call.Details.CAPABILITY_DISCONNECT_FROM_CONFERENCE)) {
+            if (provisionalSince.putIfAbsent(id, SystemClock.elapsedRealtime()) == null) main.postDelayed({ publish() }, PROVISIONAL_MS)
+        }
+        if (current != null) provisionalSince.remove(id)
+        val provisional = provisionalSince[id]?.let { SystemClock.elapsedRealtime() - it < PROVISIONAL_MS } == true
+        val conference = details.hasProperty(Call.Details.PROPERTY_CONFERENCE)
+        // From the merge; a call of ours the other side turned into its conference keeps its own time
+        if (conference) conferenceSince.putIfAbsent(id, if (id in plainCalls) details.connectTimeMillis.coerceAtLeast(0) else System.currentTimeMillis())
+        if (!conference && details.state == Call.STATE_ACTIVE) plainCalls += id
         // The network's forwarding history, last hop last; an empty list when it didn't say from where
         val forwardedFrom = details.extras?.getStringArrayList(Connection.EXTRA_LAST_FORWARDED_NUMBER)?.asReversed()
         return CallModel(
@@ -264,7 +336,7 @@ class CallStore(private val app: DialerApplication) {
             number = details.handle?.schemeSpecificPart,
             presentation = presentation,
             incoming = incoming,
-            connectedAt = details.connectTimeMillis.coerceAtLeast(0),
+            connectedAt = if (conference) conferenceSince[id] ?: 0 else details.connectTimeMillis.coerceAtLeast(0),
             endedAt = endedAt[id] ?: 0,
             supportsHold = details.can(Call.Details.CAPABILITY_SUPPORT_HOLD),
             canHold = details.can(Call.Details.CAPABILITY_HOLD),
@@ -276,6 +348,15 @@ class CallStore(private val app: DialerApplication) {
             waitingTones = if (phase == CallPhase.ACTIVE) waitingTones[id] else null,
             forwarded = incoming && forwardedFrom != null,
             forwardedFrom = forwardedFrom?.firstOrNull { it.isNotBlank() },
+            conference = conference,
+            parentId = parent,
+            provisional = provisional,
+            canMerge = call.conferenceableCalls.isNotEmpty() || details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE),
+            canManage = details.can(Call.Details.CAPABILITY_MANAGE_CONFERENCE),
+            merging = id in merging,
+            canSeparate = details.can(Call.Details.CAPABILITY_SEPARATE_FROM_CONFERENCE),
+            canHangUpParticipant = details.can(Call.Details.CAPABILITY_DISCONNECT_FROM_CONFERENCE),
+            canAddParticipant = details.can(Call.Details.CAPABILITY_ADD_PARTICIPANT),
         )
     }
 
@@ -364,6 +445,48 @@ class CallStore(private val app: DialerApplication) {
         publish()
     }
 
+    /**
+     * Swap (SPEC §14.2): the held call comes back and Telecom holds the one going on; a conference that
+     * swaps its own sides (the network's) is asked to.
+     */
+    fun swap(active: Long, held: Long) {
+        val call = live[active]
+        if (call != null && call.details.can(Call.Details.CAPABILITY_SWAP_CONFERENCE)) call.swapConference() else live[held]?.unhold()
+    }
+
+    /** Merge (SPEC §14.2): [id] with the call the network offers to merge it with, else the conference merges its own. */
+    fun merge(id: Long) {
+        val call = live[id] ?: return
+        val other = call.conferenceableCalls.firstOrNull()
+        if (other != null) call.conference(other) else if (call.details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE)) call.mergeConference()
+    }
+
+    /**
+     * The network's limit of a conference's participants (SPEC §14.3: Orange's 5), when the carrier
+     * enforces one; read with the Phone permissions.
+     */
+    fun conferenceLimit(id: Long): Int? {
+        val account = live[id]?.details?.accountHandle ?: return null
+        if (app.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return null
+        return try {
+            val subId = app.getSystemService(TelephonyManager::class.java).getSubscriptionId(account)
+            val config = app.getSystemService(CarrierConfigManager::class.java).getConfigForSubId(subId, CarrierConfigManager.KEY_IS_IMS_CONFERENCE_SIZE_ENFORCED_BOOL, CarrierConfigManager.KEY_IMS_CONFERENCE_SIZE_LIMIT_INT)
+            config.getInt(CarrierConfigManager.KEY_IMS_CONFERENCE_SIZE_LIMIT_INT, 0).takeIf { it > 0 && config.getBoolean(CarrierConfigManager.KEY_IS_IMS_CONFERENCE_SIZE_ENFORCED_BOOL, false) }
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    /** A participant out of its conference into a call of its own (SPEC §14.3). */
+    fun separate(id: Long) {
+        // A call of its own from now on: its end is the screen's again
+        participants.remove(id)
+        live[id]?.splitFromConference()
+    }
+
+    /** One participant hung up on, the conference going on (SPEC §14.3). */
+    fun hangUpParticipant(id: Long) = live[id]?.disconnect()
+
     fun hold(id: Long, on: Boolean) {
         val call = live[id] ?: return
         if (on) call.hold() else call.unhold()
@@ -414,6 +537,12 @@ class CallStore(private val app: DialerApplication) {
     private companion object {
         /** An ended call no screen showed is dropped after this long, so an old card doesn't come back over a held call later. */
         const val KEEP_ENDED_MS = 10_000L
+
+        /** How long a participant added without its conference is kept off the screen. */
+        const val PROVISIONAL_MS = 1_000L
+
+        /** The disconnect reason of the calls IMS merged into a conference (DisconnectCause.REASON_IMS_MERGED_SUCCESSFULLY, not public). */
+        const val MERGED = "IMS_MERGED_SUCCESSFULLY"
 
         /** How long the screen waits for a call placed again to arrive. */
         const val PLACING_MS = 3_000L

@@ -254,4 +254,16 @@
     <string name="label_missed_call_place">Nieodebrane połączenie, %1$s</string>
     <string name="label_missed_calls_count">Nieodebrane połączenia (%1$d)</string>
     <string name="button_call_back">Oddzwoń</string>
+    <string name="button_swap">Zamień</string>
+    <string name="button_merge">Połącz rozmowy</string>
+    <string name="button_participants">Uczestnicy</string>
+    <string name="content_description_swap_calls">Zamień rozmowy</string>
+    <string name="label_conference">Konferencja (%1$d)</string>
+    <string name="label_more_avatars">+%1$d</string>
+    <string name="title_participants">Uczestnicy (%1$d)</string>
+    <string name="msg_participants_merge_only">Maksymalna liczba uczestników: %1$d. Aby dodać kolejną osobę, zadzwoń do niej i połącz rozmowy.</string>
+    <string name="button_add_participant">Dodaj uczestnika</string>
+    <string name="content_description_separate">Rozdziel</string>
+    <string name="content_description_hang_up_participant">Rozłącz</string>
+    <string name="label_conference_plain">Konferencja</string>
 </resources>

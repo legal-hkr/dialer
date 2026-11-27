@@ -69,7 +69,7 @@ internal const val MORPH_END = "end"
  * when on: the shape is the state – and End under them.
  */
 @Composable
-fun CallControlGrid(layout: InCallLayout, audio: AudioState, muted: Boolean, store: CallStore, onKeypad: () -> Unit, onAddCall: () -> Unit, morph: Morph? = null) {
+fun CallControlGrid(layout: InCallLayout, audio: AudioState, muted: Boolean, store: CallStore, onKeypad: () -> Unit, onAddCall: () -> Unit, onParticipants: () -> Unit = {}, morph: Morph? = null) {
     val call = layout.call
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -91,6 +91,9 @@ fun CallControlGrid(layout: InCallLayout, audio: AudioState, muted: Boolean, sto
                                     Tile.AUDIO -> AudioTile(tile, audio, store, tileModifier)
                                     Tile.HOLD -> ControlTile(tile, R.drawable.ic_pause, stringResource(R.string.button_hold), tileModifier) { store.hold(call.id, !tile.checked) }
                                     Tile.ADD_CALL -> ControlTile(tile, R.drawable.ic_add_call, stringResource(R.string.button_add_call), tileModifier) { onAddCall() }
+                                    Tile.SWAP -> ControlTile(tile, R.drawable.ic_swap_calls, stringResource(R.string.button_swap), tileModifier) { layout.held?.let { store.swap(call.id, it.id) } }
+                                    Tile.MERGE -> ControlTile(tile, R.drawable.ic_call_merge, stringResource(R.string.button_merge), tileModifier) { store.merge(call.id) }
+                                    Tile.PARTICIPANTS -> ControlTile(tile, R.drawable.ic_groups, stringResource(R.string.button_participants), tileModifier) { onParticipants() }
                                 }
                             }
                         }

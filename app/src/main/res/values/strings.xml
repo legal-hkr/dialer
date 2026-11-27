@@ -261,4 +261,16 @@
     <string name="label_missed_call_place">Missed call, %1$s</string>
     <string name="label_missed_calls_count">Missed calls (%1$d)</string>
     <string name="button_call_back">Call back</string>
+    <string name="button_swap">Swap</string>
+    <string name="button_merge">Merge calls</string>
+    <string name="button_participants">Participants</string>
+    <string name="content_description_swap_calls">Swap calls</string>
+    <string name="label_conference">Conference (%1$d)</string>
+    <string name="label_more_avatars">+%1$d</string>
+    <string name="title_participants">Participants (%1$d)</string>
+    <string name="msg_participants_merge_only">Maximum participants: %1$d. To add another person, call them and merge the calls.</string>
+    <string name="button_add_participant">Add participant</string>
+    <string name="content_description_separate">Separate</string>
+    <string name="content_description_hang_up_participant">Hang up</string>
+    <string name="label_conference_plain">Conference</string>
 </resources>

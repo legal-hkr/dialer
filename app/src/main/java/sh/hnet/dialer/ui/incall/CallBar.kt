@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
+import sh.hnet.dialer.calls.Caller
 import sh.hnet.dialer.calls.Callers
 import sh.hnet.dialer.model.CallPhase
 import sh.hnet.dialer.model.InCallScreen
@@ -47,13 +48,15 @@ fun CallBar(modifier: Modifier = Modifier) {
     val snapshot by app.calls.state.collectAsStateWithLifecycle()
     val book by app.contactBook.state.collectAsStateWithLifecycle()
     val orphan by app.noScreen.orphan.collectAsStateWithLifecycle()
-    val live = snapshot.live
+    // The screen's calls, not a conference's participants
+    val live = snapshot.live.filter { !it.participant }
     // The call going on: a call ringing beside it pops up on its own and must not take End over (SPEC §14.1)
     val call = InCallScreen.primary(live.filter { it.phase != CallPhase.RINGING }) ?: InCallScreen.primary(live)
         ?: orphan?.let { InCallScreen.noScreen(it.since, it.number).call } ?: return
     val board = call.id == InCallScreen.NO_SCREEN_ID
     val region = remember { app.contactSource.region() }
-    val caller = remember(call.number, call.presentation, book) { Callers.of(context, call, book, region) }
+    val conference = conferenceName(snapshot.live.count { it.parentId == call.id })
+    val caller = if (call.conference) Caller(conference, null, null, null) else remember(call.number, call.presentation, book) { Callers.of(context, call, book, region) }
     val name = if (live.size > 1) stringResource(R.string.label_call_bar_more, caller.name, live.size - 1) else caller.name
     val state = when (call.phase) {
         CallPhase.HOLDING -> stringResource(R.string.label_call_bar_on_hold)

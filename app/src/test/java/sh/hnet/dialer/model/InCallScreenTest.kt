@@ -179,4 +179,112 @@ class InCallScreenTest {
         // Once dismissed, the held call is back
         assertEquals(1L, InCallScreen.primary(listOf(held))?.id)
     }
+
+    @Test
+    fun twoCallsShowTheHeldOneOverTheActiveWithSwapAndMerge() {
+        val held = call(CallPhase.HOLDING, id = 1)
+        val active = call(CallPhase.ACTIVE, id = 2).copy(canMerge = true)
+        val two = layout(held, active)
+        assertEquals(Layout.CALL, two.layout)
+        assertEquals(2L, two.call.id)
+        assertEquals(1L, two.held?.id)
+        assertEquals(listOf(Tile.MUTE, Tile.KEYPAD, Tile.AUDIO, Tile.SWAP, Tile.MERGE), two.tiles.map { it.tile })
+        // A network that doesn't merge: no Merge
+        assertEquals(listOf(Tile.MUTE, Tile.KEYPAD, Tile.AUDIO, Tile.SWAP), layout(held, active.copy(canMerge = false)).tiles.map { it.tile })
+        // The active one ended: the held one alone, still held (no resume), with Hold again
+        val alone = layout(held, call(CallPhase.DISCONNECTED, id = 2, end = EndReason(2, null, null), endedAt = 9))
+        assertEquals(1L, InCallScreen.primary(listOf(held))?.id)
+        assertEquals(null, layout(held).held)
+        assertTrue(layout(held).tile(Tile.HOLD)!!.checked)
+        assertEquals(2L, alone.call.id)
+    }
+
+    @Test
+    fun aConferenceListsItsParticipantsAndOffersThem() {
+        val conference = call(CallPhase.ACTIVE, id = 10).copy(conference = true, number = null)
+        val anna = call(CallPhase.ACTIVE, id = 11).copy(parentId = 10, canSeparate = true, canHangUpParticipant = true)
+        val ben = call(CallPhase.ACTIVE, id = 12).copy(parentId = 10)
+        val gone = call(CallPhase.DISCONNECTED, id = 13, end = EndReason(3, null, null), endedAt = 5).copy(parentId = 10)
+        val screen = layout(anna, conference, ben, gone)
+        assertEquals(Layout.CONFERENCE, screen.layout)
+        assertEquals(10L, screen.call.id)
+        assertEquals(listOf(11L, 12L), screen.participants.map { it.id })
+        assertEquals(Tile.PARTICIPANTS, screen.tiles.last().tile)
+        assertFalse(screen.tiles.any { it.tile == Tile.ADD_CALL })
+        // A participant leaving is no ended call of the screen
+        assertEquals(10L, InCallScreen.primary(listOf(conference, gone).filter { it.parentId == null })?.id)
+    }
+
+    @Test
+    fun aConferenceHeldBesideANewCallSwapsAndMerges() {
+        val conference = call(CallPhase.HOLDING, id = 10).copy(conference = true, number = null)
+        val active = call(CallPhase.ACTIVE, id = 20).copy(canMerge = true)
+        val screen = layout(conference, active)
+        assertEquals(20L, screen.call.id)
+        assertEquals(10L, screen.held?.id)
+        assertTrue(screen.tiles.any { it.tile == Tile.MERGE })
+    }
+
+    @Test
+    fun aConferenceIsNamedByItsOwnParticipantsWhereverItShows() {
+        val conference = call(CallPhase.HOLDING, id = 10).copy(conference = true, number = null, canManage = true)
+        val a = call(CallPhase.ACTIVE, id = 11).copy(parentId = 10)
+        val b = call(CallPhase.ACTIVE, id = 12).copy(parentId = 10)
+        val active = call(CallPhase.ACTIVE, id = 20)
+        val screen = layout(conference, a, b, active)
+        assertEquals(20L, screen.call.id)
+        assertEquals(10L, screen.held?.id)
+        // The held conference's count is its own, not the active call's (which has none)
+        assertEquals(2, screen.sizes[10])
+        assertTrue(screen.participants.isEmpty())
+    }
+
+    @Test
+    fun anEndedConferenceKeepsItsLayout() {
+        val ended = call(CallPhase.DISCONNECTED, id = 10, end = EndReason(2, null, null), endedAt = 9).copy(conference = true, number = null)
+        assertEquals(Layout.CONFERENCE, layout(ended).layout)
+    }
+
+    @Test
+    fun aLeavingParticipantAndOneNotYetNamedAreNoCallsOfTheScreen() {
+        val conference = call(CallPhase.HOLDING, id = 10).copy(conference = true, number = null)
+        // Taken out of its conference before it ends: still marked as its participant
+        val leaving = call(CallPhase.DISCONNECTED, id = 11, end = EndReason(3, null, null), endedAt = 9).copy(parentId = 10)
+        assertEquals(10L, layout(conference, leaving).call.id)
+        // Added by Telecom before it names the conference: not a call being placed
+        val provisional = call(CallPhase.CONNECTING, id = 12).copy(provisional = true)
+        assertEquals(10L, layout(conference, provisional).call.id)
+    }
+
+    @Test
+    fun midSwapBothHeldKeepTheTwoCallLayout() {
+        val first = call(CallPhase.HOLDING, id = 1)
+        val second = call(CallPhase.HOLDING, id = 2)
+        val swapping = layout(first, second)
+        assertEquals(2L, swapping.call.id)
+        assertEquals(1L, swapping.held?.id)
+        assertTrue(swapping.tiles.any { it.tile == Tile.SWAP })
+    }
+
+    @Test
+    fun aMergeUnderWayHoldsMergeAndSwap() {
+        val held = call(CallPhase.HOLDING, id = 1)
+        val active = call(CallPhase.ACTIVE, id = 2).copy(canMerge = true, merging = true)
+        val screen = layout(held, active)
+        assertFalse(screen.tile(Tile.MERGE)!!.enabled)
+        assertFalse(screen.tile(Tile.SWAP)!!.enabled)
+        // The held call being merged leaves its row
+        assertNull(layout(held.copy(merging = true), active).held)
+    }
+
+    @Test
+    fun participantsOnlyWhenTheyAreKnownElseAddCall() {
+        val unknown = call(CallPhase.ACTIVE, id = 10).copy(conference = true, number = null)
+        assertTrue(layout(unknown).tiles.any { it.tile == Tile.ADD_CALL })
+        val managed = unknown.copy(canManage = true)
+        assertTrue(layout(managed).tiles.any { it.tile == Tile.PARTICIPANTS })
+        // A managed conference with a call held beside it keeps Participants
+        val held = call(CallPhase.HOLDING, id = 1)
+        assertTrue(layout(held, managed.copy(canMerge = true)).tiles.any { it.tile == Tile.PARTICIPANTS })
+    }
 }
