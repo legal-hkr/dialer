@@ -33,6 +33,7 @@ import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -56,16 +58,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
+import sh.hnet.dialer.data.HistoryState
 import sh.hnet.dialer.data.PersonDetails
+import sh.hnet.dialer.model.PhoneBook
 import sh.hnet.dialer.model.PhoneEntry
+import sh.hnet.dialer.model.Recents
+import sh.hnet.dialer.ui.blocking.rememberBlockTargets
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.components.Avatar
+import sh.hnet.dialer.ui.components.RowIcon
 import sh.hnet.dialer.ui.components.SettingsGroup
 import sh.hnet.dialer.ui.components.SettingsLinkRow
 import sh.hnet.dialer.ui.components.TooltipIconButton
 import sh.hnet.dialer.ui.components.settingsRowColors
+import sh.hnet.dialer.ui.recents.CallRow
 
 /**
  * The person page (SPEC §7.2, board 03): the avatar and name, the numbers to call (the default one's
@@ -76,9 +88,20 @@ import sh.hnet.dialer.ui.components.settingsRowColors
  * @param onGone The contact was deleted while the page was open: back, with `msg_contact_gone`
  * @param onNoContactsApp Nothing takes Edit or Open in Contacts
  * @param onEditBeforeCalling Long press › Edit before calling: the number on the keypad
+ * @param onOpenCalls Show all: the details of every call with this person (the first number's key, all their keys)
  */
 @Composable
-fun PersonScreen(lookupKey: String, id: Long, onBack: () -> Unit, onGone: () -> Unit, onNoContactsApp: () -> Unit, onEditBeforeCalling: (String) -> Unit) {
+fun PersonScreen(
+    lookupKey: String,
+    id: Long,
+    onBack: () -> Unit,
+    onGone: () -> Unit,
+    onNoContactsApp: () -> Unit,
+    onEditBeforeCalling: (String) -> Unit,
+    onOpenCalls: (String, List<String>) -> Unit,
+    snackbars: SnackbarHostState,
+    messageScope: CoroutineScope,
+) {
     val application = LocalContext.current.applicationContext as Application
     val model = viewModel { PersonViewModel(application, lookupKey, id) }
     val state by model.state.collectAsStateWithLifecycle()
@@ -109,15 +132,31 @@ fun PersonScreen(lookupKey: String, id: Long, onBack: () -> Unit, onGone: () -> 
         )
         if (details != null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                PersonContent(details, Modifier.widthIn(max = 600.dp), onNoContactsApp, onEditBeforeCalling)
+                PersonContent(details, Modifier.widthIn(max = 600.dp), onNoContactsApp, onEditBeforeCalling, onOpenCalls, snackbars, messageScope)
             }
         }
     }
 }
 
 @Composable
-private fun PersonContent(details: PersonDetails, modifier: Modifier, onNoContactsApp: () -> Unit, onEditBeforeCalling: (String) -> Unit) {
+private fun PersonContent(
+    details: PersonDetails,
+    modifier: Modifier,
+    onNoContactsApp: () -> Unit,
+    onEditBeforeCalling: (String) -> Unit,
+    onOpenCalls: (String, List<String>) -> Unit,
+    snackbars: SnackbarHostState,
+    messageScope: CoroutineScope,
+) {
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val app = context.applicationContext as DialerApplication
+    val history by app.history.state.collectAsStateWithLifecycle()
+    val keys = remember(details.phones) { details.phones.map { PhoneBook.numberKey(it.number).ifEmpty { it.number } }.distinct() }
+    // Every call with this person, on any of the numbers (SPEC §7.2)
+    val calls = remember(history, keys) { (history as? HistoryState.Ready)?.calls?.filter { it.numberKey in keys }.orEmpty() }
+    val zone = remember { ZoneId.systemDefault() }
+    val today = remember(calls) { LocalDate.now() }
     Column(
         modifier
             .fillMaxSize()
@@ -141,12 +180,45 @@ private fun PersonContent(details: PersonDetails, modifier: Modifier, onNoContac
         SettingsGroup {
             details.phones.forEach { phone -> row { shapes -> NumberRow(phone, shapes, onEditBeforeCalling) } }
         }
+        // The three latest calls with this person, and Show all (SPEC §7.2)
+        if (calls.isNotEmpty()) {
+            Column {
+                Text(
+                    stringResource(R.string.title_calls),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 16.dp, bottom = 8.dp).semantics { heading() },
+                )
+                SettingsGroup {
+                    for (call in calls.take(LATEST)) row { shapes -> CallRow(call, today, Recents.dayOf(call.date, zone), shapes) }
+                    row { shapes ->
+                        SegmentedListItem(onClick = { onOpenCalls(calls.first().numberKey, keys) }, shapes = shapes, colors = settingsRowColors()) {
+                            Text(stringResource(R.string.button_show_all_calls, calls.size), color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
+        // Block the person's numbers, or unblock them when every one is blocked (SPEC §7.2), where the app may
+        val targets = rememberBlockTargets(remember(details.phones) { details.phones.map { it.number } })
         SettingsGroup {
             row { shapes ->
                 SettingsLinkRow(shapes, R.drawable.ic_edit, stringResource(R.string.button_edit), onClick = { if (!ContactIntents.edit(context, details.lookupKey, details.id)) onNoContactsApp() })
             }
             row { shapes ->
                 SettingsLinkRow(shapes, R.drawable.ic_contacts, stringResource(R.string.button_open_in_contacts), onClick = { if (!ContactIntents.view(context, details.lookupKey, details.id)) onNoContactsApp() })
+            }
+            targets?.let { targets ->
+                row { shapes ->
+                    SegmentedListItem(
+                        onClick = { targets.toggle(app.blocked, resources, snackbars, messageScope) },
+                        shapes = shapes,
+                        colors = settingsRowColors(),
+                        leadingContent = { RowIcon(R.drawable.ic_block) },
+                    ) {
+                        Text(targets.label())
+                    }
+                }
             }
         }
     }
@@ -220,3 +292,6 @@ private fun NumberRow(phone: PhoneEntry, shapes: ListItemShapes, onEditBeforeCal
         }
     }
 }
+
+/** How many of the latest calls the person page shows (SPEC §7.2). */
+private const val LATEST = 3

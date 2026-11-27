@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
@@ -58,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -69,6 +71,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
@@ -79,6 +82,7 @@ import sh.hnet.dialer.model.CallEntry
 import sh.hnet.dialer.model.ContactRow
 import sh.hnet.dialer.model.Presentation
 import sh.hnet.dialer.model.Recents
+import sh.hnet.dialer.ui.blocking.rememberBlockTargets
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.components.SettingsGroup
 import sh.hnet.dialer.ui.components.TooltipIconButton
@@ -90,14 +94,18 @@ import sh.hnet.dialer.ui.people.ContactIntents
 /**
  * A number's calls (SPEC §6.6, board 02): who it is, the actions – Call, Message with an SMS app,
  * Add or Contact, Copy, Edit number – every call of the number with what the history says about it,
- * and Delete from history (Block comes with 4b). Closes itself once the number has no calls left.
+ * Block or Unblock, and Delete from history. Closes itself once the number has no calls left.
  *
  * @param key The number's key ([CallEntry.numberKey])
+ * @param keys A contact's numbers' keys, for all its calls (the person page's Show all); empty: [key]'s alone
  * @param onDeleted Delete from history: the page closes and Recents offers Undo
  */
 @Composable
 fun CallDetailsScreen(
     key: String,
+    keys: List<String>,
+    snackbars: SnackbarHostState,
+    messageScope: CoroutineScope,
     onBack: () -> Unit,
     onOpenPerson: (ContactRow) -> Unit,
     onEditBeforeCalling: (String) -> Unit,
@@ -109,7 +117,10 @@ fun CallDetailsScreen(
     val state by app.history.state.collectAsStateWithLifecycle()
     val book by app.contactBook.state.collectAsStateWithLifecycle()
     val ready = state as? HistoryState.Ready
-    val calls = remember(ready, key) { ready?.let { Recents.callsOf(key, it.calls) }.orEmpty() }
+    val calls = remember(ready, key, keys) {
+        ready?.let { state -> if (keys.isEmpty()) Recents.callsOf(key, state.calls) else state.calls.filter { it.numberKey in keys } }.orEmpty()
+    }
+    val resources = LocalResources.current
     // Deleted (here or elsewhere) or access gone: nothing to show
     LaunchedEffect(ready, calls.isEmpty(), state) {
         if ((ready != null && calls.isEmpty()) || state == HistoryState.NoAccess) onBack()
@@ -123,6 +134,10 @@ fun CallDetailsScreen(
         val region = remember { app.contactSource.region() }
         val caller = remember(first.number, first.presentation, book) { Callers.of(context, first.number, first.presentation, book, region) }
         val number = first.number.takeIf { first.presentation == Presentation.ALLOWED && it.isNotBlank() }
+        val targetNumbers = remember(calls, number, keys) {
+            if (keys.isEmpty()) listOfNotNull(number) else calls.filter { it.presentation == Presentation.ALLOWED && it.number.isNotBlank() }.distinctBy { it.numberKey }.map { it.number }
+        }
+        val targets = rememberBlockTargets(targetNumbers)
         // Read again on every return (past midnight, a new time zone)
         var clock by remember { mutableStateOf(ZoneId.systemDefault() to LocalDate.now()) }
         LifecycleResumeEffect(Unit) {
@@ -155,16 +170,37 @@ fun CallDetailsScreen(
                         CallRow(call, today, Recents.dayOf(call.date, zone), groupShapes(index, calls.size))
                     }
                 }
-                item(key = "delete") { Box(Modifier.padding(top = 16.dp)) { DeleteGroup(onDelete = { onDeleted(calls.map { it.id }) }) } }
+                // Block or Unblock (SPEC §6.6), where the app may: the number, or with a contact's calls all of its numbers; Delete from history
+                item(key = "delete") {
+                    Box(Modifier.padding(top = 16.dp)) {
+                        DeleteGroup(
+                            block = targets?.label(),
+                            onBlock = { targets?.toggle(app.blocked, resources, snackbars, messageScope) },
+                            onDelete = { onDeleted(calls.map { it.id }) },
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/** Delete from history (SPEC §6.6), alone in its group, in the error color. */
+/** Block or Unblock ([block]: the row's label, null: none), then Delete from history in the error color (SPEC §6.6). */
 @Composable
-private fun DeleteGroup(onDelete: () -> Unit) {
+private fun DeleteGroup(block: String?, onBlock: () -> Unit, onDelete: () -> Unit) {
     SettingsGroup {
+        if (block != null) {
+            row { shapes ->
+                SegmentedListItem(
+                    onClick = onBlock,
+                    shapes = shapes,
+                    colors = settingsRowColors(),
+                    leadingContent = { Icon(painterResource(R.drawable.ic_block), contentDescription = null) },
+                ) {
+                    Text(block)
+                }
+            }
+        }
         row { shapes ->
             SegmentedListItem(
                 onClick = onDelete,
@@ -291,7 +327,7 @@ private class Action(@param:DrawableRes val icon: Int, val label: Int, val onCli
 
 /** One call (SPEC §6.6): its direction, its kind with the length, and the day, time and what the history says. */
 @Composable
-private fun CallRow(call: CallEntry, today: LocalDate, day: LocalDate, shapes: ListItemShapes) {
+fun CallRow(call: CallEntry, today: LocalDate, day: LocalDate, shapes: ListItemShapes) {
     SegmentedListItem(
         shapes = shapes,
         colors = settingsRowColors(),

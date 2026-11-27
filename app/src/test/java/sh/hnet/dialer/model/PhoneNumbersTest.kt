@@ -59,4 +59,22 @@ class PhoneNumbersTest {
         assertNull(PhoneNumbers.place("12345", "pl", polish))
         assertNull(PhoneNumbers.place("abc", "pl", polish))
     }
+
+    @Test
+    fun `a number without a code invalid on the network is read in the phone's region`() {
+        PhoneNumbers.homeRegion = "PL"
+        try {
+            // A Polish mobile typed on a US network: Poland, not nothing
+            assertEquals("PL", PhoneNumbers.regionOf("600100200", "us"))
+            assertEquals("Polska", PhoneNumbers.countryName("600100200", "us", polish))
+            assertEquals("Kraków", PhoneNumbers.place("124221580", "us", polish))
+            // Valid on the network, or with its own code: the network's
+            assertEquals("us", PhoneNumbers.regionOf("2125550100", "us"))
+            assertEquals("us", PhoneNumbers.regionOf("+4930123456", "us"))
+            // Valid nowhere: the network's
+            assertEquals("us", PhoneNumbers.regionOf("12345", "us"))
+        } finally {
+            PhoneNumbers.homeRegion = null
+        }
+    }
 }

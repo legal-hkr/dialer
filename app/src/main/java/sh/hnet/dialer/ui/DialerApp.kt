@@ -76,11 +76,14 @@ import sh.hnet.dialer.model.ListSettings
 import sh.hnet.dialer.model.NumberInput
 import sh.hnet.dialer.model.Recents
 import sh.hnet.dialer.phone.Access
+import sh.hnet.dialer.ui.blocking.BlockedNumbersScreen
+import sh.hnet.dialer.ui.blocking.BlockingScreen
 import sh.hnet.dialer.ui.calls.CallHost
 import sh.hnet.dialer.ui.calls.CallViewModel
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.calls.showMessage
 import sh.hnet.dialer.ui.components.LocalAvatarColors
+import sh.hnet.dialer.ui.components.LocalSnackbarLift
 import sh.hnet.dialer.ui.incall.CallBar
 import sh.hnet.dialer.ui.incall.FailedCallDialog
 import sh.hnet.dialer.ui.keypad.KeypadScreen
@@ -132,6 +135,8 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
         app.contactBook.refreshAccess()
         // The history's too: Keypad, Search and Favorites read it as well as Recents
         app.history.refreshAccess()
+        // The blocked list too: the role may have come or gone meanwhile
+        app.blocked.refresh()
         onPauseOrDispose {}
     }
 
@@ -214,6 +219,9 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
     }
     // The navigation bar's height (with the system's navigation area), which snackbars stay above on the destinations
     var barHeight by remember { mutableStateOf(0.dp) }
+    // A showing snackbar's height, which a page's FAB rises by
+    var snackbarHeight by remember { mutableStateOf(0.dp) }
+    val snackbarLift = if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp
     val resources = LocalResources.current
     // Recents is selecting: no navigation bar meanwhile
     var selecting by remember { mutableStateOf(false) }
@@ -232,7 +240,7 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
         return
     }
 
-    CompositionLocalProvider(LocalCalls provides calls, LocalAvatarColors provides listSettings.avatarColors) {
+    CompositionLocalProvider(LocalCalls provides calls, LocalAvatarColors provides listSettings.avatarColors, LocalSnackbarLift provides snackbarLift) {
         CallHost(calls, snackbars, scope)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Box(Modifier.fillMaxSize()) {
@@ -318,11 +326,17 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                 },
                                 onNoContactsApp = { scope.showMessage(snackbars, noContactsApp) },
                                 onEditBeforeCalling = editBeforeCalling,
+                                onOpenCalls = { first, keys -> open(Screen.CallDetails(first, keys)) },
+                                snackbars = snackbars,
+                                messageScope = scope,
                             )
                         }
                         entry<Screen.CallDetails> { key ->
                             CallDetailsScreen(
                                 key.key,
+                                key.keys,
+                                snackbars = snackbars,
+                                messageScope = scope,
                                 onBack = { if (stack.lastOrNull() == key) stack.removeAt(stack.lastIndex) },
                                 onOpenPerson = openPerson,
                                 onEditBeforeCalling = editBeforeCalling,
@@ -334,10 +348,13 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                 },
                             )
                         }
+                        entry<Screen.SettingsBlocking> { BlockingScreen(onBack = back, onOpenList = { open(Screen.BlockedNumbers) }) }
+                        entry<Screen.BlockedNumbers> { BlockedNumbersScreen(onBack = back, snackbars = snackbars, messageScope = scope) }
                         entry<Screen.Settings> {
                             SettingsRootScreen(
                                 onBack = back,
                                 onOpenAppearance = { open(Screen.SettingsAppearance) },
+                                onOpenBlocking = { open(Screen.SettingsBlocking) },
                                 onOpenLanguage = { open(Screen.SettingsLanguage) },
                                 onOpenReset = { open(Screen.SettingsReset) },
                                 onOpenAbout = { open(Screen.SettingsAbout) },
@@ -363,7 +380,7 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                 val onHome = stack.lastOrNull() == Screen.Home
                 val systemBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).padding(bottom = if (!onHome) systemBar else if (selecting) systemBar + 88.dp else barHeight)) { data ->
-                    Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
+                    Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp).onSizeChanged { snackbarHeight = with(density) { it.height.toDp() } })
                 }
             }
         }

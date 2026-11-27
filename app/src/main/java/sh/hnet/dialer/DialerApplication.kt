@@ -1,16 +1,20 @@
 package sh.hnet.dialer
 
 import android.app.Application
+import android.content.res.Configuration
+import android.content.res.Resources
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import sh.hnet.dialer.calls.CallStore
 import sh.hnet.dialer.calls.Calling
 import sh.hnet.dialer.calls.NoScreenWatch
+import sh.hnet.dialer.data.BlockedNumbers
 import sh.hnet.dialer.data.CallHistory
 import sh.hnet.dialer.data.ContactBook
 import sh.hnet.dialer.data.ContactSource
 import sh.hnet.dialer.model.NumberInput
+import sh.hnet.dialer.model.PhoneNumbers
 import sh.hnet.dialer.model.RecentsFilter
 import sh.hnet.dialer.notify.CallNotifications
 
@@ -34,6 +38,9 @@ class DialerApplication : Application() {
     /** The call history (LOGIKA §9.1), for Recents, its badge and the details. */
     val history: CallHistory by lazy { CallHistory(this, appScope) }
 
+    /** The system's blocked numbers (LOGIKA §10). */
+    val blocked: BlockedNumbers by lazy { BlockedNumbers(this, appScope) }
+
     /** Recents' filter: remembered while the app runs, All after a restart (SPEC §6.1). */
     val recentsFilter = MutableStateFlow(RecentsFilter.ALL)
 
@@ -44,7 +51,17 @@ class DialerApplication : Application() {
     val keypadNumber = MutableStateFlow(NumberInput())
 
     override fun onCreate() {
+        PhoneNumbers.homeRegion = systemRegion()
         super.onCreate()
         CallNotifications.createChannels(this)
     }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // The phone's region setting may have changed
+        PhoneNumbers.homeRegion = systemRegion()
+    }
+
+    /** The region of the phone's first language (not the app's own language, which may have none). */
+    private fun systemRegion(): String? = Resources.getSystem().configuration.locales[0]?.country?.takeIf { it.length == 2 }
 }

@@ -105,6 +105,7 @@ import sh.hnet.dialer.model.RecentRow
 import sh.hnet.dialer.model.Recents
 import sh.hnet.dialer.model.RecentsFilter
 import sh.hnet.dialer.ui.HomeSearchBar
+import sh.hnet.dialer.ui.blocking.blockWithUndo
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.components.DialogConfirmButton
 import sh.hnet.dialer.ui.components.DialogDismissButton
@@ -243,6 +244,7 @@ fun RecentsScreen(
                 onDone = { selected = emptyList() },
                 onDelete = { ids, count -> deleteWithUndo(history, ids, count, resources, snackbars, messageScope) },
                 onDeleteAll = { ids -> history.deleteNow(ids) },
+                onBlock = { numbers -> blockWithUndo(app.blocked, numbers, resources, snackbars, messageScope) },
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
             )
         }
@@ -489,7 +491,7 @@ private fun SelectionBar(count: Int, allSelected: Boolean, onClose: () -> Unit, 
 /**
  * The selection's actions (SPEC §6.5) in a floating toolbar: Copy the numbers (one per line; the
  * system confirms a copy), Delete last in the error color – at once with Undo, or, for the whole
- * history ([wholeHistory]), only after asking and without Undo. Block comes with 4b. After every
+ * history ([wholeHistory]), only after asking and without Undo; Block first, with Undo. After every
  * action the selection ends.
  */
 @Composable
@@ -499,6 +501,7 @@ private fun SelectionToolbar(
     onDone: () -> Unit,
     onDelete: (List<Long>, Int) -> Unit,
     onDeleteAll: (List<Long>) -> Unit,
+    onBlock: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val clipboard = LocalClipboard.current
@@ -513,6 +516,14 @@ private fun SelectionToolbar(
         expandedShadowElevation = 3.dp,
         modifier = modifier,
     ) {
+        // Block (SPEC §6.5): every distinct number on the system's list, Undo in the snackbar; only with a number to block
+        val blockable = chosen.map { it.first }.filter { it.presentation == Presentation.ALLOWED && it.number.isNotBlank() }.map { it.number }.distinct()
+        if (blockable.isNotEmpty()) {
+            TooltipIconButton(R.drawable.ic_block, stringResource(R.string.content_description_block_numbers), {
+                onDone()
+                onBlock(blockable)
+            })
+        }
         TooltipIconButton(R.drawable.ic_content_copy, stringResource(R.string.content_description_copy_numbers), {
             val numbers = chosen.map { it.first }.filter { it.presentation == Presentation.ALLOWED && it.number.isNotBlank() }.map { it.number }.distinct()
             onDone()

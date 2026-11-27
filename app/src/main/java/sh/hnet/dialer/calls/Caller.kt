@@ -47,7 +47,7 @@ object Callers {
             val kind = if (phone.type != 0) type.lowercase(context.resources.configuration.locales[0]) else type
             return Caller(contact.row.name, detail, contact, phone, kind.ifEmpty { null })
         }
-        val shown = PhoneNumberUtils.formatNumber(number, region) ?: number
+        val shown = PhoneNumberUtils.formatNumber(number, PhoneNumbers.regionOf(number, region)) ?: number
         val place = PhoneNumbers.place(number, region, Locale.getDefault())
         return Caller(shown, place, null, null, place)
     }
