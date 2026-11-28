@@ -108,6 +108,7 @@ import sh.hnet.dialer.ui.settings.LicensesScreen
 import sh.hnet.dialer.ui.settings.ResetScreen
 import sh.hnet.dialer.ui.settings.SettingsRootScreen
 import sh.hnet.dialer.ui.settings.SimForPeopleScreen
+import sh.hnet.dialer.ui.settings.VoicemailSettingsScreen
 import sh.hnet.dialer.ui.settings.WhatsNewScreen
 import sh.hnet.dialer.ui.welcome.WizardScreen
 
@@ -376,6 +377,7 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                         }
                         entry<Screen.SettingsCalls> { CallsSettingsScreen(onBack = backFrom(Screen.SettingsCalls), onOpenSimForPeople = { open(Screen.SimForPeople) }, snackbars = snackbars, messageScope = scope) }
                         entry<Screen.SimForPeople> { SimForPeopleScreen(onBack = backFrom(Screen.SimForPeople), snackbars = snackbars, messageScope = scope) }
+                        entry<Screen.SettingsVoicemail> { VoicemailSettingsScreen(onBack = backFrom(Screen.SettingsVoicemail), snackbars = snackbars, messageScope = scope) }
                         entry<Screen.SettingsBlocking> { BlockingScreen(onBack = backFrom(Screen.SettingsBlocking), onOpenList = { open(Screen.BlockedNumbers) }) }
                         entry<Screen.BlockedNumbers> { BlockedNumbersScreen(onBack = backFrom(Screen.BlockedNumbers), snackbars = snackbars, messageScope = scope) }
                         entry<Screen.Settings> {
@@ -384,6 +386,7 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                 onOpenCalls = { open(Screen.SettingsCalls) },
                                 onOpenAppearance = { open(Screen.SettingsAppearance) },
                                 onOpenBlocking = { open(Screen.SettingsBlocking) },
+                                onOpenVoicemail = { open(Screen.SettingsVoicemail) },
                                 onOpenLanguage = { open(Screen.SettingsLanguage) },
                                 onOpenReset = { open(Screen.SettingsReset) },
                                 onOpenAbout = { open(Screen.SettingsAbout) },

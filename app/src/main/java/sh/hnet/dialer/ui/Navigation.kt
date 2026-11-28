@@ -34,6 +34,9 @@ sealed interface Screen : NavKey {
     @Serializable data object SettingsCalls : Screen
     @Serializable data object SimForPeople : Screen
 
+    /** Settings › Voicemail (SPEC §21.4). */
+    @Serializable data object SettingsVoicemail : Screen
+
     /** Settings › Blocking (SPEC §18.1) and its list of blocked numbers (§18.2). */
     @Serializable data object SettingsBlocking : Screen
     @Serializable data object BlockedNumbers : Screen

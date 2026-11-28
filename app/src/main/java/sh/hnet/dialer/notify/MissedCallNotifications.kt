@@ -191,7 +191,7 @@ object MissedCallNotifications {
     }
 
     /** Recents, through the call history's "show" intent the main activity already answers. */
-    private fun recents(context: Context): PendingIntent = PendingIntent.getActivity(
+    internal fun recents(context: Context): PendingIntent = PendingIntent.getActivity(
         context,
         0,
         Intent(Intent.ACTION_VIEW).setType(CallLog.Calls.CONTENT_TYPE).setClass(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

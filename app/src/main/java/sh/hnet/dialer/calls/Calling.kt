@@ -71,7 +71,7 @@ class Calling(private val context: Context) {
         } catch (_: UnsupportedOperationException) {
             null
         }
-        return telephonyCountry ?: Locale.getDefault().country.ifEmpty { UNKNOWN_REGION }
+        return telephonyCountry ?: Locale.getDefault().country.ifEmpty { Regions.UNKNOWN_REGION }
     }
 
     // MissingPermission: each call that needs CALL_PHONE comes after canCall()
@@ -135,7 +135,18 @@ class Calling(private val context: Context) {
     fun callVoicemail(): CallOutcome = placeUri(Uri.fromParts(PhoneAccount.SCHEME_VOICEMAIL, "", null), CallOutcome.PLACED)
 
     /** The system's voicemail settings, where the number is set. */
-    fun openVoicemailSettings(): CallOutcome = open(Intent(TelephonyManager.ACTION_CONFIGURE_VOICEMAIL))
+    fun openVoicemailSettings(account: PhoneAccountHandle? = null): CallOutcome = open(voicemailSettings(account))
+
+    companion object {
+        /**
+         * Telephony's voicemail settings, for [account]'s SIM when given (Telephony's own extra, not
+         * Telecom's), without its Notifications row: that is Telephony's channel, unused while this app
+         * shows the voicemail notification.
+         */
+        fun voicemailSettings(account: PhoneAccountHandle?): Intent = Intent(TelephonyManager.ACTION_CONFIGURE_VOICEMAIL)
+            .putExtra(TelephonyManager.EXTRA_HIDE_PUBLIC_SETTINGS, true)
+            .apply { account?.let { putExtra(TelephonyManager.EXTRA_PHONE_ACCOUNT_HANDLE, it) } }
+    }
 
     /** Where airplane mode is turned off: the Internet panel (with the switch), else the airplane mode page. */
     fun openAirplaneSettings(): CallOutcome = open(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)).takeIf { it != CallOutcome.FAILED } ?: open(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS))
@@ -223,7 +234,7 @@ class Calling(private val context: Context) {
         CallOutcome.FAILED
     }
 
-    private companion object {
+    private object Regions {
         /** libphonenumber's name for no region: formats nothing and treats every number as foreign. */
         const val UNKNOWN_REGION = "ZZ"
     }

@@ -34,7 +34,7 @@ import sh.hnet.dialer.ui.components.SystemDialerCard
  * (language), Data (reset), then About on its own.
  */
 @Composable
-fun SettingsRootScreen(onBack: () -> Unit, onOpenCalls: () -> Unit, onOpenAppearance: () -> Unit, onOpenBlocking: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
+fun SettingsRootScreen(onBack: () -> Unit, onOpenCalls: () -> Unit, onOpenAppearance: () -> Unit, onOpenBlocking: () -> Unit, onOpenVoicemail: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
     val context = LocalContext.current
     val version = BuildConfig.VERSION_NAME.removePrefix("v")
     val language = appLanguages.firstOrNull { it.tag == currentLanguageTag(context) } ?: appLanguages.first()
@@ -61,6 +61,10 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenCalls: () -> Unit, onOpenAppear
             // Blocking (SPEC §21.1): the blocked numbers' count until the rules of stage 5 give it a summary
             row { shapes ->
                 SettingsNavigationRow(shapes, R.drawable.ic_block, stringResource(R.string.title_blocking), blockedCount?.let { stringResource(R.string.label_blocked_count, it) }, onClick = onOpenBlocking)
+            }
+            // Voicemail (SPEC §21.1): the number only, until the app has its own visual voicemail client
+            row { shapes ->
+                SettingsNavigationRow(shapes, R.drawable.ic_voicemail, stringResource(R.string.title_voicemail_settings), stringResource(R.string.desc_voicemail_settings_number), onClick = onOpenVoicemail)
             }
             // Sounds and vibration (SPEC §21.1): the ringtone and the rest are the system's, as the default phone app's row is
             row { shapes ->

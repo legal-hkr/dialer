@@ -344,4 +344,12 @@
     <string name="hint_message">Message</string>
     <string name="button_send_and_decline">Send and decline</string>
     <string name="button_edit_quick_responses">Edit quick responses</string>
+    <string name="label_channel_voicemail">Voicemail</string>
+    <string name="label_new_voicemail">New voicemail</string>
+    <string name="label_new_voicemail_count">New voicemails (%1$d)</string>
+    <string name="button_call_voicemail">Call voicemail</string>
+    <string name="title_voicemail_settings">Voicemail</string>
+    <string name="desc_voicemail_settings_number">Voicemail number</string>
+    <string name="title_voicemail_number">Voicemail number</string>
+    <string name="label_not_set">Not set</string>
 </resources>

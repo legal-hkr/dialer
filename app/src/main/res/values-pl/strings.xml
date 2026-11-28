@@ -337,4 +337,12 @@
     <string name="hint_message">Wiadomość</string>
     <string name="button_send_and_decline">Wyślij i odrzuć</string>
     <string name="button_edit_quick_responses">Edytuj szybkie odpowiedzi</string>
+    <string name="label_channel_voicemail">Poczta głosowa</string>
+    <string name="label_new_voicemail">Nowa wiadomość głosowa</string>
+    <string name="label_new_voicemail_count">Nowe wiadomości głosowe (%1$d)</string>
+    <string name="button_call_voicemail">Zadzwoń na pocztę</string>
+    <string name="title_voicemail_settings">Poczta głosowa</string>
+    <string name="desc_voicemail_settings_number">Numer poczty</string>
+    <string name="title_voicemail_number">Numer poczty głosowej</string>
+    <string name="label_not_set">Nie ustawiono</string>
 </resources>

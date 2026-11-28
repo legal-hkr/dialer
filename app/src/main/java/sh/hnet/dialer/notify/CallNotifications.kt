@@ -33,6 +33,7 @@ object CallNotifications {
     const val CHANNEL_INCOMING = "incoming"
     const val CHANNEL_ONGOING = "ongoing"
     const val CHANNEL_MISSED = "missed"
+    const val CHANNEL_VOICEMAIL = "voicemail"
 
     /** The call's notification while the call the screen is about goes on; the in-call service's foreground notification. */
     const val ID_ONGOING = 1
@@ -61,7 +62,9 @@ object CallNotifications {
         }
         // Default importance: a missed call is news, not an alarm (SPEC §19.1)
         val missed = NotificationChannel(CHANNEL_MISSED, context.getString(R.string.label_channel_missed), NotificationManager.IMPORTANCE_DEFAULT)
-        manager.createNotificationChannels(listOf(incoming, ongoing, missed))
+        // Default too: a new voicemail is news (SPEC §19.1)
+        val voicemail = NotificationChannel(CHANNEL_VOICEMAIL, context.getString(R.string.label_channel_voicemail), NotificationManager.IMPORTANCE_DEFAULT)
+        manager.createNotificationChannels(listOf(incoming, ongoing, missed, voicemail))
     }
 
     /**

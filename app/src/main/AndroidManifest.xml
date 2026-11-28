@@ -131,6 +131,24 @@
             </intent-filter>
         </receiver>
 
+        <!-- Telephony hands the voicemail notification (MWI) to the default phone app (stage 4c-2, SPEC §17.2); sent from the phone process, so a system permission keeps other apps from sending it -->
+        <!-- Direct-boot aware (as AOSP's dialer's): before the first unlock Telephony would show its own notification, which it then never takes away -->
+        <receiver
+            android:name=".notify.VoicemailReceiver"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="android.permission.MODIFY_PHONE_STATE">
+            <intent-filter>
+                <action android:name="android.telephony.action.SHOW_VOICEMAIL_NOTIFICATION" />
+            </intent-filter>
+        </receiver>
+
+        <!-- A voicemail notification swiped away -->
+        <receiver
+            android:name=".notify.VoicemailDismissReceiver"
+            android:directBootAware="true"
+            android:exported="false" />
+
         <!-- The missed-call notifications' Call back and their dismissal -->
         <receiver
             android:name=".notify.MissedCallActionReceiver"
