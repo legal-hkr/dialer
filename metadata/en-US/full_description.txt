@@ -1,0 +1,28 @@
+Dialer is a private phone app for Android with its own call screen. It becomes the default phone app and works with what the phone already has: the contacts in its own storage, its call history, its blocked numbers and its voicemail. It has no access to the Internet, no account of its own, no ads and no analytics.
+
+Keypad:
+- T9 search in contacts and the call history, with Polish letters matched on their basic keys
+- The number formatted as you type, with the place of a landline or the country of a foreign number, worked out on the phone
+- Paste, pause and wait; touch and hold 1 for voicemail; codes such as *#06# and USSD
+
+Favorites, contacts and search:
+- Favorites as a grid, with Frequently called under them
+- The contact list for calling, with photos or colored avatars, the same as in the Contacts app
+- A contact page with every number, the SIM remembered for the contact, the latest calls and blocking
+
+Recents:
+- Calls grouped by day, filters for missed, received, outgoing, blocked calls and voicemail
+- Call details with the reasons and features the phone recorded (Wi-Fi, HD, VoLTE)
+- Deleting at once with Undo; missed-call notifications with Call back and Message
+
+Call screen:
+- Mute, keypad, audio route, hold, add call; the screen turns off at the ear
+- Incoming calls with a slider over the lock screen, call waiting, decline with a message
+- Two calls with swap and merge, conferences with their participants
+
+And also:
+- Two SIMs: the SIM chosen per call, remembered per contact
+- The system’s blocked numbers: add, remove, block from Recents with Undo
+- Voicemail: the network’s notification, and messages from a visual voicemail app with a player
+- English or Polish, independent of the system language
+- Material 3 Expressive design with your phone’s colors

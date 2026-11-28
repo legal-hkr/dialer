@@ -1,0 +1,9 @@
+v0.1.0
+
+Pierwsza wersja:
+- Klawiatura z wyszukiwaniem T9 w kontaktach i historii połączeń
+- Ulubione, kontakty i wyszukiwanie, strona kontaktu z jego połączeniami
+- Ostatnie z filtrami, szczegóły połączeń, Cofnij i powiadomienia o nieodebranych
+- Własny ekran rozmowy: dwa połączenia, zamiana, łączenie, konferencje, odrzucanie z wiadomością
+- Dwie karty SIM zapamiętywane dla kontaktów, zablokowane numery, poczta głosowa
+- Bez dostępu do Internetu

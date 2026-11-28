@@ -1,4 +1,9 @@
 v0.1.0
 
-In development:
-- The app’s frame and the first settings pages
+First version:
+- Keypad with T9 search over contacts and the call history
+- Favorites, contacts and search, a contact page with its calls
+- Recents with filters, call details, Undo, and missed-call notifications
+- Its own call screen: two calls, swap, merge, conferences, decline with a message
+- Two SIMs, remembered per contact; blocked numbers; voicemail
+- No Internet access

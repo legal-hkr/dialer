@@ -1,0 +1,28 @@
+Telefon to prywatna aplikacja telefonu na Androida z własnym ekranem rozmowy. Działa jako domyślna aplikacja telefonu i korzysta z tego, co już jest w telefonie: kontaktów, historii połączeń, listy zablokowanych numerów i poczty głosowej. Nie ma dostępu do Internetu, własnego konta, reklam ani analityki.
+
+Klawiatura:
+- Wyszukiwanie T9 w kontaktach i historii połączeń, z dopasowaniem polskich liter (Ą na 2, Ł na 5)
+- Numer formatowany w trakcie pisania, z miejscowością numeru stacjonarnego albo krajem numeru zagranicznego, ustalanymi w telefonie
+- Wklejanie, pauza i czekanie; przytrzymanie 1 łączy z pocztą głosową; kody takie jak *#06# i USSD
+
+Ulubione, kontakty i wyszukiwanie:
+- Ulubione w siatce, a pod nimi „Często wybierane”
+- Lista kontaktów do dzwonienia, ze zdjęciami albo kolorowymi awatarami, takimi samymi jak w Kontaktach
+- Strona kontaktu ze wszystkimi numerami, zapamiętaną kartą SIM, ostatnimi połączeniami i blokowaniem
+
+Ostatnie:
+- Połączenia pogrupowane według dni, filtry nieodebranych, odebranych, wychodzących, zablokowanych i poczty głosowej
+- Szczegóły połączenia z przyczynami i cechami zapisanymi przez telefon (Wi-Fi, HD, VoLTE)
+- Usuwanie od razu z możliwością cofnięcia; powiadomienia o nieodebranych połączeniach z przyciskami „Oddzwoń” i „Wiadomość”
+
+Ekran rozmowy:
+- Wyciszenie, klawiatura, wybór wyjścia dźwięku, wstrzymanie, dodanie połączenia; ekran gaśnie przy uchu
+- Połączenia przychodzące z suwakiem na ekranie blokady, połączenie oczekujące, odrzucanie z wiadomością
+- Dwa połączenia z zamianą i łączeniem, konferencje z uczestnikami
+
+A także:
+- Dwie karty SIM: wybór karty przy połączeniu, zapamiętywany dla kontaktu
+- Systemowa lista zablokowanych numerów: dodawanie, usuwanie, blokowanie z Ostatnich, z możliwością cofnięcia
+- Poczta głosowa: powiadomienie z sieci oraz wiadomości z aplikacji poczty wizualnej, z odtwarzaczem
+- Język polski lub angielski, niezależnie od języka systemu
+- Wygląd Material 3 Expressive w kolorach systemu
