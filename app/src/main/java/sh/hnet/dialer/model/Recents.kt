@@ -41,8 +41,9 @@ data class CallEntry(
     /**
      * The key calls of one number share: the number's last nine digits (as the contacts are matched),
      * the number itself when it has no digits (a SIP address), or the kind of a number not given.
+     * Worked out once per entry: the lists ask for it many times.
      */
-    val numberKey: String get() = if (presentation == Presentation.ALLOWED && number.isNotBlank()) PhoneBook.numberKey(number).ifEmpty { number } else "presentation:${presentation.name}"
+    val numberKey: String = if (presentation == Presentation.ALLOWED && number.isNotBlank()) PhoneBook.numberKey(number).ifEmpty { number } else "presentation:${presentation.name}"
 }
 
 /** The filters over the list (SPEC §6.1); one at a time. */

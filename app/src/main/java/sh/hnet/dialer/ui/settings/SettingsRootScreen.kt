@@ -1,5 +1,9 @@
 package sh.hnet.dialer.ui.settings
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,6 +62,10 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenCalls: () -> Unit, onOpenAppear
             row { shapes ->
                 SettingsNavigationRow(shapes, R.drawable.ic_block, stringResource(R.string.title_blocking), blockedCount?.let { stringResource(R.string.label_blocked_count, it) }, onClick = onOpenBlocking)
             }
+            // Sounds and vibration (SPEC §21.1): the ringtone and the rest are the system's, as the default phone app's row is
+            row { shapes ->
+                SettingsLinkRow(shapes, R.drawable.ic_volume_up, stringResource(R.string.title_sounds), onClick = { if (!openSoundSettings(context)) calls.openPageMissing() })
+            }
         }
         // The system's phone app is off (LOGIKA D6): its card under the group's title
         val appGroup = stringResource(R.string.title_settings_group_app)
@@ -87,4 +95,12 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenCalls: () -> Unit, onOpenAppear
             }
         }
     }
+}
+
+/** The system's Sound page; false when the phone has none. */
+private fun openSoundSettings(context: Context): Boolean = try {
+    context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    true
+} catch (_: ActivityNotFoundException) {
+    false
 }

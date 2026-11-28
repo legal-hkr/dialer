@@ -56,9 +56,9 @@ private fun setLanguage(context: Context, tag: String) {
 }
 
 /**
- * Language (as ComfyChair): one choice among the translations. The activity isn't recreated by a change of language
- * (configChanges, so the editor stays open), so the choice is held here, set by the tap and read again at each change
- * of configuration (owner, after v0.1.1: the list kept the old language marked – remembered once, as it was entered).
+ * Language (as ComfyChair): one choice among the translations. The choice is held here, set by the tap and read again
+ * at each change of configuration (the activity is recreated by a change of language), so the list never keeps the old
+ * language marked.
  */
 @Composable
 fun LanguageScreen(onBack: () -> Unit) {

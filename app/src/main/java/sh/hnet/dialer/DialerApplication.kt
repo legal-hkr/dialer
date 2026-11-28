@@ -4,8 +4,10 @@ import android.app.Application
 import android.content.res.Configuration
 import android.content.res.Resources
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import sh.hnet.dialer.calls.CallStore
 import sh.hnet.dialer.calls.Calling
 import sh.hnet.dialer.calls.NoScreenWatch
@@ -60,6 +62,8 @@ class DialerApplication : Application() {
         PhoneNumbers.homeRegion = systemRegion()
         super.onCreate()
         CallNotifications.createChannels(this)
+        // libphonenumber's metadata for the phone's country read once in the background: the keypad's first key doesn't wait for it
+        appScope.launch(Dispatchers.Default) { PhoneNumbers.formatTyped("1", contactSource.region()) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

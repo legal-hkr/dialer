@@ -29,7 +29,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,10 +56,10 @@ import sh.hnet.dialer.ui.keypad.DialPad
 @Composable
 fun InCallKeypad(layout: InCallLayout, caller: Caller, audio: AudioState, sent: String, onSent: (Char) -> Unit, onHide: () -> Unit, store: CallStore, morph: Morph?) {
     val call = layout.call
-    // A tone started and not yet stopped: stopped on release whatever the call does meanwhile, and when the keypad goes away under a held key
-    var toneDown by remember { mutableStateOf(false) }
-    val tonesCall by rememberUpdatedState(call.id)
-    DisposableEffect(Unit) { onDispose { if (toneDown) store.dtmfUp(tonesCall) } }
+    // The call a tone was started on and not yet stopped: stopped on that very call on release, whatever the screen shows meanwhile
+    // (a call ringing in while a key is held), and when the keypad goes away under a held key
+    var toneCall by remember { mutableStateOf<Long?>(null) }
+    DisposableEffect(Unit) { onDispose { toneCall?.let(store::dtmfUp) } }
     val scroll = rememberScrollState()
     // Long strings scroll to their last tone
     LaunchedEffect(sent) { scroll.animateScrollTo(scroll.maxValue) }
@@ -98,12 +97,12 @@ fun InCallKeypad(layout: InCallLayout, caller: Caller, audio: AudioState, sent: 
                     onPress = { key ->
                         if (call.takesTones) {
                             store.dtmfDown(call.id, key)
-                            toneDown = true
+                            toneCall = call.id
                         }
                     },
                     onRelease = {
-                        if (toneDown) store.dtmfUp(call.id)
-                        toneDown = false
+                        toneCall?.let(store::dtmfUp)
+                        toneCall = null
                     },
                     onKey = { key -> if (call.takesTones) onSent(key) },
                     onLongKey = null,

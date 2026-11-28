@@ -78,6 +78,8 @@ data class CallModel(
     val merging: Boolean = false,
     /** Telecom waits for a SIM (several, no default, LOGIKA §5): the keys of the accounts it offers; null otherwise. */
     val simChoices: List<String>? = null,
+    /** A call to voicemail (placed as `voicemail:`; Telephony gives it the voicemail number once it goes out). */
+    val voicemail: Boolean = false,
 ) {
     val live: Boolean get() = phase != CallPhase.DISCONNECTED
 

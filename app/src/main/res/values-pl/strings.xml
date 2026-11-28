@@ -10,6 +10,7 @@
     <string name="label_licenses">Licencje open source</string>
     <string name="desc_licenses">Składniki open source użyte w aplikacji</string>
     <string name="label_apache_license">Apache License 2.0</string>
+    <string name="label_bsd_license">BSD 3-Clause License</string>
     <string name="button_close">Zamknij</string>
     <string name="title_settings_group_app">Aplikacja</string>
     <string name="title_settings_group_data">Dane</string>
@@ -156,7 +157,7 @@
     <string name="title_send_tones">Wysłać tony?</string>
     <string name="button_send">Wyślij</string>
     <string name="title_system_dialer_disabled">Systemowa aplikacja telefonu jest wyłączona</string>
-    <string name="msg_system_dialer_disabled">Połączenia alarmowe zawsze obsługuje systemowa aplikacja telefonu. Gdy jest wyłączona, połączenie alarmowe nie ma ekranu rozmowy i nie da się go zakończyć na telefonie. Zakończyć je może tylko druga strona albo przycisk na słuchawkach.</string>
+    <string name="msg_system_dialer_disabled">Połączenia alarmowe zawsze obsługuje systemowa aplikacja telefonu. Gdy jest wyłączona, połączenie alarmowe nie ma ekranu rozmowy i nie da się go zakończyć na telefonie. Zakończyć je może tylko druga strona albo przycisk na słuchawkach. Dotyczy to również wszystkich połączeń po uruchomieniu telefonu, przed jego pierwszym odblokowaniem.</string>
     <string name="button_enable">Włącz</string>
     <string name="label_channel_incoming">Połączenia przychodzące</string>
     <string name="label_forwarded_from">Przekierowane z %1$s</string>
@@ -327,4 +328,6 @@
     <string name="desc_accessibility">TTY, RTT, aparaty słuchowe</string>
     <string name="label_sim_default">Domyślna karta</string>
     <string name="label_sim_use_default">Domyślna karta (%1$s)</string>
+    <string name="label_voicemail_call">Poczta głosowa</string>
+    <string name="title_sounds">Dźwięki i wibracje</string>
 </resources>

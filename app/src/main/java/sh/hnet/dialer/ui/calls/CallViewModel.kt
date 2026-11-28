@@ -264,6 +264,11 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** A system page the phone doesn't have: said in the app's snackbar. */
+    fun openPageMissing() {
+        events.trySend(CallEvent.PageMissing)
+    }
+
     fun openVoicemailSettings() {
         if (calling.openVoicemailSettings() == CallOutcome.FAILED) events.trySend(CallEvent.PageMissing)
     }

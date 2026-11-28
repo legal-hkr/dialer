@@ -12,12 +12,14 @@ import android.telecom.CallEndpoint
 import android.telecom.CallEndpointException
 import android.telecom.Connection
 import android.telecom.InCallService
+import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.PhoneAccountSuggestion
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import android.telephony.CarrierConfigManager
 import android.telephony.TelephonyManager
+import androidx.compose.runtime.mutableStateMapOf
 import java.util.IdentityHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -125,6 +127,12 @@ class CallStore(private val app: DialerApplication) {
     /** The accounts Telecom offers a call waiting for its SIM. */
     private val suggested = HashMap<Long, List<PhoneAccountHandle>>()
 
+    /** The tones sent in each call (SPEC §13.5): shown again when the keypad comes back, for the whole call, also after the screen was recreated. */
+    val sentTones = mutableStateMapOf<Long, String>()
+
+    /** Calls placed to voicemail: named so after Telephony gives them the number. */
+    private val voicemailCalls = HashSet<Long>()
+
     /** Calls whose SIM was chosen, until Telecom leaves the wait. */
     private val selected = HashSet<Long>()
 
@@ -169,6 +177,8 @@ class CallStore(private val app: DialerApplication) {
         merging.clear()
         suggested.clear()
         selected.clear()
+        sentTones.clear()
+        voicemailCalls.clear()
         conferenceSince.clear()
         plainCalls.clear()
         provisionalSince.clear()
@@ -240,6 +250,8 @@ class CallStore(private val app: DialerApplication) {
     private fun forget(id: Long): Boolean {
         suggested.remove(id)
         selected.remove(id)
+        sentTones.remove(id)
+        voicemailCalls.remove(id)
         conferenceSince.remove(id)
         plainCalls.remove(id)
         provisionalSince.remove(id)
@@ -284,6 +296,8 @@ class CallStore(private val app: DialerApplication) {
         val id = ids[call] ?: return
         if (call.details.state == Call.STATE_DISCONNECTED) endedAt.putIfAbsent(id, System.currentTimeMillis())
         selectAccountIfAsked(call)
+        // The SIM it went out with, also when chosen on the sheet after it was added (Call again uses it)
+        call.details.accountHandle?.let { accounts[id] = it }
         if (call.details.state != Call.STATE_RINGING && call.details.state != Call.STATE_SIMULATED_RINGING) silenced.remove(id)
         answerPending()
         publish()
@@ -365,8 +379,10 @@ class CallStore(private val app: DialerApplication) {
         if (!conference && details.state == Call.STATE_ACTIVE) plainCalls += id
         // The network's forwarding history, last hop last; an empty list when it didn't say from where
         val forwardedFrom = details.extras?.getStringArrayList(Connection.EXTRA_LAST_FORWARDED_NUMBER)?.asReversed()
+        if (details.handle?.scheme == PhoneAccount.SCHEME_VOICEMAIL) voicemailCalls += id
         return CallModel(
             id = id,
+            voicemail = id in voicemailCalls,
             phase = phase,
             number = details.handle?.schemeSpecificPart,
             presentation = presentation,

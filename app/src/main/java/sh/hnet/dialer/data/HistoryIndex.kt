@@ -34,7 +34,7 @@ class HistoryIndex private constructor(
                 owners,
                 CallStats.unknownNumbers(calls) { owners.containsKey(PhoneBook.numberKey(it)) }.map { entry ->
                     val place = PhoneNumbers.place(entry.number, region, locale) ?: PhoneNumbers.countryName(entry.number, region, locale)
-                    entry.copy(display = PhoneNumberUtils.formatNumber(entry.number, region) ?: entry.number, place = place)
+                    entry.copy(display = PhoneNumberUtils.formatNumber(entry.number, PhoneNumbers.regionOf(entry.number, region)) ?: entry.number, place = place)
                 },
                 CallStats.contactScores(calls, now, owner),
             )

@@ -78,7 +78,7 @@ class SimMemory(private val context: Context, scope: CoroutineScope) {
         prefs[stringPreferencesKey(to)] = value
     }
 
-    private companion object {
+    internal companion object {
         /** Between the fields: a character no account key, slot or SIM name has. */
         const val SEPARATOR = '\u001F'
 

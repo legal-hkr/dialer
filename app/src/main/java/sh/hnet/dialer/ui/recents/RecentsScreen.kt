@@ -345,16 +345,18 @@ private fun HistoryList(
     val region = remember { app.contactSource.region() }
     val locale = LocalConfiguration.current.locales[0]
     val resources = LocalResources.current
-    // Each number named once per read of the history and of the contacts: contacts through an index, unknown numbers' places from the geocoder
+    // Each number of the whole history named once per read of the history and of the contacts (so another filter has its names at once):
+    // contacts through an index, unknown numbers' places from the geocoder.
     // Starts from the names worked out last, so coming back to Recents doesn't show bare numbers for a moment
-    val names by produceState(NameCache.last, days, book, resources) {
+    val history by app.history.state.collectAsStateWithLifecycle()
+    val names by produceState(NameCache.last, history, days, book, resources) {
         value = withContext(Dispatchers.Default) {
             val index = (book as? BookState.Ready)?.let { PhoneBook.ownerIndex(it.contacts) }.orEmpty()
             val map = HashMap<String, RowName>()
-            for (day in days) for (row in day.rows) {
+            val all = (history as? HistoryState.Ready)?.calls.orEmpty() + days.flatMap { day -> day.rows.map { it.first } }
+            for (first in all) {
                 // A newer read of the history or the contacts cancels this one: it stops between rows
                 ensureActive()
-                val first = row.first
                 map.getOrPut(first.numberKey) {
                     val caller = Callers.of(context, first.number, first.presentation, region) { index[PhoneBook.numberKey(it)] }
                     val kind = caller.phone?.let { typeLabel(resources, it.type, it.label) }?.ifEmpty { null }

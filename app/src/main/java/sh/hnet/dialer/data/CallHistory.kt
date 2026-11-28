@@ -17,13 +17,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import sh.hnet.dialer.model.BlockReason
 import sh.hnet.dialer.model.CallEntry
 import sh.hnet.dialer.model.CallKind
@@ -83,11 +85,17 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
     /** The calls read last, kept through a read that fails. */
     private var last: List<CallEntry>? = null
 
+    /** Each read as it came, before the hidden calls are taken out: what a carried-out delete waits on. */
+    private val reads = MutableStateFlow<List<CallEntry>?>(null)
+
     val state: StateFlow<HistoryState> = access.flatMapLatest { granted ->
         if (!granted) return@flatMapLatest flowOf(HistoryState.NoAccess)
         val read = changes.debounce(300).onStart { emit(Unit) }.mapLatest {
             try {
-                read().also { last = it }
+                read().also {
+                    last = it
+                    reads.value = it
+                }
             } catch (_: SecurityException) {
                 // Access taken away while the app ran (the role lost)
                 last = null
@@ -188,8 +196,9 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
         scope.launch {
             try {
                 remove(ids)
-                // The lists read the history again a moment after it changed; until then the calls stay out of sight
-                delay(LINGER_MS)
+                afterRemoved()
+                // Out of sight until the lists' next read no longer has them
+                awaitGone(ids)
             } catch (_: Exception) {
                 // Access gone or the storage refused: the calls show again, as they are still there
             } finally {
@@ -205,12 +214,41 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
         scope.launch {
             try {
                 remove(ids.toSet())
-                delay(LINGER_MS)
+                afterRemoved()
+                awaitGone(ids.toSet())
             } catch (_: Exception) {
                 // Refused: they show again
             } finally {
                 hidden.update { it - ids.toSet() }
             }
+        }
+    }
+
+    /**
+     * The history's next read without [ids] (the lists read it again a moment after it changed), the
+     * reads themselves, not the lists (which leave the hidden calls out already); at most a few seconds.
+     * The lists' subscription is held meanwhile, so the reads go on.
+     */
+    private suspend fun awaitGone(ids: Set<Long>) = coroutineScope {
+        val keep = launch { state.collect {} }
+        try {
+            withTimeoutOrNull(GONE_MS) { reads.first { calls -> calls != null && calls.none { it.id in ids } } }
+        } finally {
+            keep.cancel()
+        }
+    }
+
+    /**
+     * Deleted calls may have been missed calls not seen yet: their notifications follow (taken down,
+     * never posted again), and Telecom's count goes to 0 when none is left new.
+     */
+    private suspend fun afterRemoved() {
+        try {
+            if (MissedCallNotifications.sync(context, postNew = false)) cancelMissedCallsNotification()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The history can't be read: the notifications stay as they are
         }
     }
 
@@ -221,13 +259,13 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
         }
     }
 
-    /**
-     * The missed calls not seen yet, newest first, without those a waiting delete hides: what the
-     * missed-call notifications show. Throws when the history can't be read.
-     */
     /** The calls a waiting delete (or one being carried out) keeps out of the lists. */
     fun hiddenIds(): Set<Long> = hidden.value
 
+    /**
+     * The missed calls not seen yet, newest first, without those a waiting delete hides (unless
+     * [includeHidden]): what the missed-call notifications show. Throws when the history can't be read.
+     */
     suspend fun unseenMissed(includeHidden: Boolean = false): List<CallEntry> {
         val gone = if (includeHidden) emptySet() else hidden.value
         return read().filter { it.unseen && it.id !in gone }
@@ -269,7 +307,8 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
     }
 
     private companion object {
-        const val LINGER_MS = 1_000L
+        /** How long deleted calls stay out of sight at most, waiting for the next read. */
+        const val GONE_MS = 3_000L
         const val CHUNK = 500
 
         fun kind(type: Int): CallKind? = when (type) {

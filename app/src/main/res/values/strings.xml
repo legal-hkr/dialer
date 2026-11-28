@@ -10,6 +10,7 @@
     <string name="label_licenses">Open-source licenses</string>
     <string name="desc_licenses">Open-source components used by Dialer</string>
     <string name="label_apache_license">Apache License 2.0</string>
+    <string name="label_bsd_license">BSD 3-Clause License</string>
     <string name="button_close">Close</string>
     <string name="title_settings_group_app">App</string>
     <string name="title_settings_group_data">Data</string>
@@ -159,7 +160,7 @@
     <string name="title_send_tones">Send tones?</string>
     <string name="button_send">Send</string>
     <string name="title_system_dialer_disabled">The system phone app is disabled</string>
-    <string name="msg_system_dialer_disabled">Emergency calls are always handled by the system phone app. While it’s disabled, emergency calls have no call screen and can’t be ended on the phone. Only the other side or a headset button can end them.</string>
+    <string name="msg_system_dialer_disabled">Emergency calls are always handled by the system phone app. While it’s disabled, emergency calls have no call screen and can’t be ended on the phone. Only the other side or a headset button can end them. The same goes for every call after the phone starts, until it is unlocked for the first time.</string>
     <string name="button_enable">Enable</string>
     <string name="label_channel_incoming">Incoming calls</string>
     <string name="label_forwarded_from">Forwarded from %1$s</string>
@@ -334,4 +335,6 @@
     <string name="desc_accessibility">TTY, RTT, hearing aids</string>
     <string name="label_sim_default">Default SIM</string>
     <string name="label_sim_use_default">Default SIM (%1$s)</string>
+    <string name="label_voicemail_call">Voicemail</string>
+    <string name="title_sounds">Sounds and vibration</string>
 </resources>

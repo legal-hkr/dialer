@@ -139,4 +139,21 @@ class RecentsTest {
         )
         assertEquals(listOf(calls[0].id, calls[2].id), Recents.callsOf(calls[0].numberKey, calls).map { it.id })
     }
+
+    @Test
+    fun daysFollowTheLocalMidnightNotUtc() {
+        // 23:30 and 00:30 in Warsaw (UTC+1 in November): two days there, one day in UTC
+        val warsaw = ZoneId.of("Europe/Warsaw")
+        val late = LocalDateTime.of(2026, 11, 20, 23, 30).atZone(warsaw).toInstant().toEpochMilli()
+        val early = LocalDateTime.of(2026, 11, 21, 0, 30).atZone(warsaw).toInstant().toEpochMilli()
+        val calls = listOf(call("601234567", CallKind.OUTGOING, early), call("601234567", CallKind.OUTGOING, late))
+        assertEquals(listOf(LocalDate.of(2026, 11, 21), LocalDate.of(2026, 11, 20)), Recents.days(calls, RecentsFilter.ALL, warsaw).map { it.day })
+        assertEquals(1, Recents.days(calls, RecentsFilter.ALL, ZoneOffset.UTC).size)
+    }
+
+    @Test
+    fun theVoicemailFilterOnlyWithVoicemail() {
+        assertEquals(false, Recents.hasVoicemail(listOf(call("601234567", CallKind.MISSED, at(1, 10)))))
+        assertEquals(true, Recents.hasVoicemail(listOf(call("601234567", CallKind.VOICEMAIL, at(1, 10)))))
+    }
 }

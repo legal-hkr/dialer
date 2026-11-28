@@ -194,9 +194,11 @@ class Calling(private val context: Context) {
     private fun anyDialer(number: String): CallOutcome {
         toSystemDialer(number).takeIf { it != CallOutcome.FAILED }?.let { return it }
         val dial = Intent(Intent.ACTION_DIAL, Uri.fromParts(PhoneAccount.SCHEME_TEL, number, null))
-        val other = context.packageManager.queryIntentActivities(dial, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
-            .firstOrNull { it.activityInfo.packageName != context.packageName } ?: return CallOutcome.FAILED
-        return open(dial.setClassName(other.activityInfo.packageName, other.activityInfo.name))
+        // Each other phone app in turn, until one opens (one may refuse: a protected activity)
+        return context.packageManager.queryIntentActivities(dial, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+            .filter { it.activityInfo.packageName != context.packageName }
+            .firstNotNullOfOrNull { other -> open(Intent(dial).setClassName(other.activityInfo.packageName, other.activityInfo.name)).takeIf { it != CallOutcome.FAILED } }
+            ?: CallOutcome.FAILED
     }
 
     /** The preloaded phone app's keypad with [number]: where Telecom itself sends what this app may not call. */
@@ -215,6 +217,9 @@ class Calling(private val context: Context) {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         CallOutcome.HANDED_OVER
     } catch (_: ActivityNotFoundException) {
+        CallOutcome.FAILED
+    } catch (_: SecurityException) {
+        // An activity that needs a permission this app hasn't
         CallOutcome.FAILED
     }
 

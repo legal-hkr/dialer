@@ -1,6 +1,8 @@
 package sh.hnet.dialer.model
 
+import java.text.Normalizer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -97,10 +99,10 @@ class T9Test {
 
     @Test
     fun aDecomposedNameMatchesAndItsMarksAreHighlighted() {
-        val decomposed = java.text.Normalizer.normalize("Maria Łątkowska", java.text.Normalizer.Form.NFD)
+        val decomposed = Normalizer.normalize("Maria Łątkowska", Normalizer.Form.NFD)
         val range = T9.findInWords(decomposed, "528")!!
         // Ł has no decomposition; ą is a and a combining ogonek, highlighted with it
-        assertEquals(java.text.Normalizer.normalize("Łąt", java.text.Normalizer.Form.NFD), decomposed.substring(range))
+        assertEquals(Normalizer.normalize("Łąt", Normalizer.Form.NFD), decomposed.substring(range))
     }
 
     @Test
@@ -117,5 +119,15 @@ class T9Test {
         assertNull(T9.findInWords("Aлиса", "24"))
         // A word starting on no key breaks the run of initials
         assertTrue(!T9.matchesInitials("Jan Шмидт Kowalski", "55"))
+    }
+
+    @Test
+    fun onlyDigitsArePlainT9Queries() {
+        assertTrue(T9.isQuery("2"))
+        assertTrue(T9.isQuery("+48"))
+        assertFalse(T9.isQuery(""))
+        assertFalse(T9.isQuery("+"))
+        assertFalse(T9.isQuery("*21#"))
+        assertFalse(T9.isQuery("12,3"))
     }
 }

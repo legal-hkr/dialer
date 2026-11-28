@@ -28,7 +28,8 @@ object Callers {
      * [call]'s caller with the contacts read so far ([book]); [region] is the phone's country, for
      * an unknown number's formatting and place.
      */
-    fun of(context: Context, call: CallModel, book: BookState, region: String): Caller = of(context, call.number, call.presentation, book, region)
+    fun of(context: Context, call: CallModel, book: BookState, region: String): Caller =
+        if (call.voicemail) Caller(context.getString(R.string.label_voicemail_call), null, null, null) else of(context, call.number, call.presentation, book, region)
 
     /** The same for a number ([given]) shown as [presentation] says (a call of the history). */
     fun of(context: Context, given: String?, presentation: Presentation, book: BookState, region: String): Caller =
@@ -45,7 +46,9 @@ object Callers {
             val type = typeLabel(context.resources, phone.type, phone.label)
             val detail = if (type.isEmpty()) phone.display else context.getString(R.string.label_match_phone, type, phone.display)
             val kind = if (phone.type != 0) type.lowercase(context.resources.configuration.locales[0]) else type
-            return Caller(contact.row.name, detail, contact, phone, kind.ifEmpty { null })
+            // A contact without a name (only a number in it): shown by its number
+            val name = contact.row.name.ifBlank { PhoneNumberUtils.formatNumber(number, PhoneNumbers.regionOf(number, region)) ?: number }
+            return Caller(name, detail, contact, phone, kind.ifEmpty { null })
         }
         val shown = PhoneNumberUtils.formatNumber(number, PhoneNumbers.regionOf(number, region)) ?: number
         val place = PhoneNumbers.place(number, region, Locale.getDefault())

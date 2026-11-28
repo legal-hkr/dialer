@@ -2,6 +2,8 @@
 
 package sh.hnet.dialer.ui.settings
 
+import androidx.annotation.RawRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -27,21 +29,29 @@ import sh.hnet.dialer.ui.components.SettingsGroup
 import sh.hnet.dialer.ui.components.SettingsPage
 import sh.hnet.dialer.ui.components.settingsRowColors
 
+/** A license a shipped component comes under: its name and its text. */
+private enum class License(@param:StringRes val label: Int, @param:RawRes val text: Int) {
+    APACHE(R.string.label_apache_license, R.raw.apache_license_2_0),
+    BSD(R.string.label_bsd_license, R.raw.bsd_3_clause_protobuf),
+}
+
 /**
- * What ships in the app, all under the Apache License 2.0 (checked against the release runtime
- * classpath; update when a dependency with another license is added).
+ * What ships in the app and under which license (checked against the release runtime classpath and
+ * its POMs; update when a dependency is added): all Apache 2.0 but the Protocol Buffers runtime DataStore
+ * carries (`datastore-preferences-external-protobuf`, BSD 3-Clause).
  */
 private val COMPONENTS = listOf(
-    "AndroidX (Jetpack Compose, Material 3, Navigation 3, DataStore, Lifecycle, Activity, Core)",
-    "Kotlin",
-    "kotlinx.coroutines",
-    "kotlinx.serialization",
-    "Guava",
-    "Okio",
-    "JSpecify",
-    "JetBrains Java Annotations",
-    "libphonenumber (with its geocoder)",
-    "Material Symbols",
+    "AndroidX (Jetpack Compose, Material 3, Navigation 3, DataStore, Lifecycle, Activity, Core)" to License.APACHE,
+    "Protocol Buffers (in DataStore)" to License.BSD,
+    "Kotlin" to License.APACHE,
+    "kotlinx.coroutines" to License.APACHE,
+    "kotlinx.serialization" to License.APACHE,
+    "Guava" to License.APACHE,
+    "Okio" to License.APACHE,
+    "JSpecify" to License.APACHE,
+    "JetBrains Java Annotations" to License.APACHE,
+    "libphonenumber (with its geocoder)" to License.APACHE,
+    "Material Symbols" to License.APACHE,
 )
 
 /**
@@ -50,18 +60,16 @@ private val COMPONENTS = listOf(
 @Composable
 fun LicensesScreen(onBack: () -> Unit) {
     val resources = LocalResources.current
-    val licenseText = remember(resources) { resources.openRawResource(R.raw.apache_license_2_0).bufferedReader().use { it.readText() } }
-    var showing by rememberSaveable { mutableStateOf(false) }
-    val license = stringResource(R.string.label_apache_license)
+    var showing by rememberSaveable { mutableStateOf<License?>(null) }
     SettingsPage(title = stringResource(R.string.label_licenses), onBack = onBack) {
         SettingsGroup {
-            COMPONENTS.forEach { name ->
+            COMPONENTS.forEach { (name, license) ->
                 row { shapes ->
                     SegmentedListItem(
-                        onClick = { showing = true },
+                        onClick = { showing = license },
                         shapes = shapes,
                         colors = settingsRowColors(),
-                        supportingContent = { Text(license) },
+                        supportingContent = { Text(stringResource(license.label)) },
                     ) {
                         Text(name)
                     }
@@ -69,16 +77,17 @@ fun LicensesScreen(onBack: () -> Unit) {
             }
         }
     }
-    if (showing) {
+    showing?.let { license ->
+        val text = remember(resources, license) { resources.openRawResource(license.text).bufferedReader().use { it.readText() } }
         AlertDialog(
-            onDismissRequest = { showing = false },
-            title = { Text(license) },
+            onDismissRequest = { showing = null },
+            title = { Text(stringResource(license.label)) },
             text = {
                 SelectionContainer(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                    Text(licenseText, style = MaterialTheme.typography.bodySmall)
+                    Text(text, style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { DialogConfirmButton(onClick = { showing = false }) { Text(stringResource(R.string.button_close)) } },
+            confirmButton = { DialogConfirmButton(onClick = { showing = null }) { Text(stringResource(R.string.button_close)) } },
         )
     }
 }

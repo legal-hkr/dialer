@@ -58,8 +58,8 @@ class ContactListTest {
         assertEquals("ŁŻ", Avatars.initials("łucja", "żak", pl))
         assertEquals(null, Avatars.initials(null, null, pl))
         assertEquals("Ś", Avatars.initial("świątek", pl))
-        // The color by the lookup key, with Contacts' formula: String.hashCode modulo the palette
-        assertEquals(Math.floorMod("0r12-ABC".hashCode(), 11), Avatars.color("0r12-ABC"))
+        // The color by the lookup key, as Contacts picks it (String.hashCode modulo the palette of 11): pinned, so a change in either app shows
+        assertEquals(6, Avatars.color("0r12-ABC"))
         assertTrue(Avatars.tone("0r12-ABC") in 0 until Avatars.TONES)
     }
 }

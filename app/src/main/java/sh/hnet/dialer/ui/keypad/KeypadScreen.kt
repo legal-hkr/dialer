@@ -98,10 +98,12 @@ fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, onO
     val problem by model.problem.collectAsStateWithLifecycle()
     val matches by model.matches.collectAsStateWithLifecycle()
     val formatted = remember(input.text) { model.format(input.text) }
-    val emergency = remember(input.text) { model.isEmergency(input.text) }
+    val typed by model.typed.collectAsStateWithLifecycle()
+    // Off the main thread, a keystroke behind at most (kept meanwhile, so the line doesn't blink on every key); emptied with the number
+    val emergency = input.text.isNotEmpty() && typed.emergency
     // A contact's number typed whole names the contact; an unknown one its place (SPEC §5.1, §5.5)
     val owner = matches.owner?.takeIf { (_, phone) -> PhoneBook.numberKey(phone.number) == PhoneBook.numberKey(input.text) }
-    val place = remember(input.text, emergency) { if (emergency) null else model.place(input.text) }
+    val place = typed.place.takeIf { input.text.isNotEmpty() }
     val act: (DialAction?) -> Unit = { action -> action?.let { calls.perform(it, fromKeypad = true) } }
     // Two SIMs or more (SPEC §10.1): the SIM the call would use for this number, and the others in the button's menu
     val app = context.applicationContext as DialerApplication

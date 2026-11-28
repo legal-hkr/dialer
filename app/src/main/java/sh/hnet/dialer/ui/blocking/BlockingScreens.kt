@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -64,8 +66,10 @@ import sh.hnet.dialer.model.PhoneNumbers
 import sh.hnet.dialer.model.Presentation
 import sh.hnet.dialer.ui.components.DialogConfirmButton
 import sh.hnet.dialer.ui.components.DialogDismissButton
+import sh.hnet.dialer.ui.components.LazySettingsPage
 import sh.hnet.dialer.ui.components.LocalSnackbarLift
 import sh.hnet.dialer.ui.components.ProblemCard
+import sh.hnet.dialer.ui.components.SETTINGS_ROW_GAP
 import sh.hnet.dialer.ui.components.SettingsGroup
 import sh.hnet.dialer.ui.components.SettingsNavigationRow
 import sh.hnet.dialer.ui.components.SettingsPage
@@ -135,39 +139,37 @@ fun BlockedNumbersScreen(onBack: () -> Unit, snackbars: SnackbarHostState, messa
     var adding by rememberSaveable { mutableStateOf(false) }
     val ready = list is BlockedState.Ready
     Box(Modifier.fillMaxSize()) {
-        SettingsPage(title = stringResource(R.string.title_blocked_numbers), onBack = onBack) {
-            when {
-                list is BlockedState.NoAccess -> {
-                    if (!access.state.role) {
-                        ProblemCard(R.drawable.ic_phone_disabled, stringResource(R.string.title_not_default), stringResource(R.string.msg_blocking_needs_role), action = stringResource(R.string.button_set_default), onAction = askRole)
-                    } else {
-                        // The role but no list (a user that can't block, the provider failing): nothing to show
-                        Text(
-                            stringResource(R.string.msg_empty_blocked_numbers),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(32.dp),
-                        )
-                    }
-                }
-                rows == null -> {}
-                rows.orEmpty().isEmpty() -> Text(
+        // Lazy: a list brought over from another app may hold hundreds of numbers
+        LazySettingsPage(title = stringResource(R.string.title_blocked_numbers), onBack = onBack, state = rememberLazyListState()) {
+            val empty: @Composable () -> Unit = {
+                Text(
                     stringResource(R.string.msg_empty_blocked_numbers),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(32.dp),
                 )
+            }
+            val shown = rows.orEmpty()
+            when {
+                // Without the role the card; with it but no list (a user that can't block, the provider failing) nothing to show
+                list is BlockedState.NoAccess -> item(key = "access") {
+                    if (!access.state.role) {
+                        ProblemCard(R.drawable.ic_phone_disabled, stringResource(R.string.title_not_default), stringResource(R.string.msg_blocking_needs_role), action = stringResource(R.string.button_set_default), onAction = askRole)
+                    } else {
+                        empty()
+                    }
+                }
+                rows == null -> {}
+                shown.isEmpty() -> item(key = "empty") { empty() }
                 else -> {
-                    val shown = rows.orEmpty()
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        shown.forEachIndexed { i, row ->
+                    itemsIndexed(shown, key = { _, row -> row.entry.id }) { i, row ->
+                        Box(Modifier.padding(bottom = if (i < shown.lastIndex) SETTINGS_ROW_GAP else 0.dp)) {
                             BlockedRow(row, i, shown.size) { unblockWithUndo(app.blocked, listOf(row.entry), resources, snackbars, messageScope, R.string.msg_number_removed_from_list) }
                         }
                     }
                     // Room for the button over the last row
-                    Spacer(Modifier.height(88.dp))
+                    item(key = "fab") { Spacer(Modifier.height(88.dp)) }
                 }
             }
         }

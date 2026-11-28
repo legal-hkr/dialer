@@ -11,6 +11,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.drawable.Icon
+import android.net.Uri
+import android.provider.ContactsContract
+import android.telecom.PhoneAccount
 import android.util.Size
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
@@ -21,6 +24,7 @@ import sh.hnet.dialer.calls.Caller
 import sh.hnet.dialer.model.Avatars
 import sh.hnet.dialer.model.CallModel
 import sh.hnet.dialer.model.CallPhase
+import sh.hnet.dialer.model.Presentation
 import sh.hnet.dialer.ui.components.AVATAR_PALETTE
 import sh.hnet.dialer.ui.incall.InCallActivity
 
@@ -78,20 +82,36 @@ object CallNotifications {
         val screen = screen(context)
         val builder = Notification.Builder(context, if (headsUp) CHANNEL_INCOMING else CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_call)
-            .setStyle(Notification.CallStyle.forIncomingCall(person(context, caller, manyColors), decline, answer))
+            .setStyle(Notification.CallStyle.forIncomingCall(person(context, call, caller, manyColors), decline, answer))
             .setContentText(context.getString(R.string.label_incoming_call))
             .setContentIntent(screen)
             .setCategory(Notification.CATEGORY_CALL)
             .setOngoing(true)
+        caller.reference(call)?.let(builder::addPerson)
         if (headsUp) builder.setFullScreenIntent(screen, true)
         return builder.build()
     }
 
-    private fun person(context: Context, caller: Caller, manyColors: Boolean): Person = Person.Builder()
-        .setName(caller.name)
+    /**
+     * The caller as the notification's person, with who it is ([reference]'s address): Do not disturb lets
+     * a call's notification through (its full-screen intent, its heads-up) only for the starred contacts
+     * or repeat callers it recognizes, and it reads them from the notification's people, never from
+     * CallStyle's person (AOSP's ZenModeFiltering, ValidateNotificationPeople; as AOSP's dialer does).
+     */
+    private fun person(context: Context, call: CallModel, caller: Caller, manyColors: Boolean): Person = Person.Builder()
+        .setName(caller.name.ifBlank { context.getString(R.string.label_unknown_caller) })
         .setIcon(avatar(context, caller, manyColors)?.let(Icon::createWithBitmap))
+        .setUri(caller.reference(call)?.uri)
         .setImportant(true)
         .build()
+
+    /** Who the call is with, for Do not disturb: the contact's lookup address, else the number; null for a hidden caller. */
+    private fun Caller.reference(call: CallModel): Person? {
+        val uri = contact?.row?.let { ContactsContract.Contacts.getLookupUri(it.id, it.lookupKey)?.toString() }
+            ?: call.number?.takeIf { call.presentation == Presentation.ALLOWED && it.isNotBlank() }?.let { Uri.fromParts(PhoneAccount.SCHEME_TEL, it, null).toString() }
+            ?: return null
+        return Person.Builder().setName(name.ifBlank { uri }).setUri(uri).build()
+    }
 
     /** The in-call screen, as it is. */
     private fun screen(context: Context): PendingIntent =
@@ -104,7 +124,7 @@ object CallNotifications {
      * accepts outside a foreground service (it refuses a `CallStyle` there).
      */
     fun ongoing(context: Context, call: CallModel, caller: Caller, manyColors: Boolean, callStyle: Boolean = true): Notification {
-        val person = person(context, caller, manyColors)
+        val person = person(context, call, caller, manyColors)
         val open = screen(context)
         val connected = call.phase == CallPhase.ACTIVE || call.phase == CallPhase.HOLDING
         val text = context.getString(
@@ -123,6 +143,7 @@ object CallNotifications {
         ).build()
         val hangUp = CallActionReceiver.pending(context, CallActionReceiver.ACTION_HANG_UP, call.id)
         val builder = Notification.Builder(context, CHANNEL_ONGOING).setSmallIcon(R.drawable.ic_call)
+        caller.reference(call)?.let(builder::addPerson)
         if (callStyle) {
             builder.setStyle(Notification.CallStyle.forOngoingCall(person, hangUp))
         } else {

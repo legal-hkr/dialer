@@ -10,7 +10,7 @@ composeMaterial3 = "1.5.0"
 serialization = "1.13.0"
 navigation3 = "1.2.2"
 datastore = "1.3.0"
-# As Contacts (9.0.43 there until its next release brings it up); the geocoder is released with it (3.x with 9.0.x)
+# As Contacts; the geocoder is released with it (3.x with 9.0.x)
 libphonenumber = "9.0.44"
 geocoder = "3.44"
 junit = "4.13.2"

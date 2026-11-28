@@ -31,4 +31,18 @@ class PhoneBookTest {
         assertEquals(1L, PhoneBook.owner(listOf(anna), "+48601234567")?.second?.dataId)
         assertNull(PhoneBook.owner(listOf(anna), "60123"))
     }
+
+    @Test
+    fun theIndexAgreesWithTheOwnerSearch() {
+        // Recents and the notifications go through the index, the keypad through owner(): the same contact for a number either way
+        val anna = contact(phone(1, "+48 601 234 567"))
+        val piotr = BookContact(ContactRow(2, "p", "Piotr", "Piotr", null, false), listOf(phone(2, "601 234 567"), phone(3, "12 345 67 89")), emptyList())
+        val contacts = listOf(anna, piotr)
+        val index = PhoneBook.ownerIndex(contacts)
+        for (number in listOf("+48601234567", "601234567", "0048 601 234 567", "123456789", "12345", "")) {
+            assertEquals(number, PhoneBook.owner(contacts, number)?.first?.row?.id, index[PhoneBook.numberKey(number)]?.first?.row?.id)
+        }
+        // The first contact with the number wins in both
+        assertEquals(1L, index[PhoneBook.numberKey("601234567")]?.first?.row?.id)
+    }
 }

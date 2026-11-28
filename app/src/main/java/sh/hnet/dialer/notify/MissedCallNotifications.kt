@@ -109,8 +109,9 @@ object MissedCallNotifications {
                     .setShowWhen(true)
                     .setCategory(Notification.CATEGORY_MISSED_CALL)
                     .setGroup(GROUP)
-                    // An update (another call of the same caller, a count going down) doesn't sound again
-                    .setOnlyAlertOnce(true)
+                    // A new missed call sounds again, also when it only adds to a caller's count (as AOSP's one per call);
+                    // a redraw for calls already told about (a count going down, a new process) doesn't
+                    .setOnlyAlertOnce(!(postNew && fresh(posted.getString(key, null), ids)))
                     .setContentIntent(recents(context))
                     .setDeleteIntent(MissedCallActionReceiver.pending(context, MissedCallActionReceiver.ACTION_DISMISSED, key, ids))
                     .setAutoCancel(true)
@@ -182,6 +183,12 @@ object MissedCallNotifications {
     }
 
     private fun signature(ids: List<Long>): String = ids.sorted().joinToString(",")
+
+    /** Whether [ids] hold a call not among those the caller's notification was last posted for ([signature]). */
+    private fun fresh(signature: String?, ids: List<Long>): Boolean {
+        val told = signature?.split(',')?.mapNotNull { it.toLongOrNull() }?.toSet().orEmpty()
+        return ids.any { it !in told }
+    }
 
     /** Recents, through the call history's "show" intent the main activity already answers. */
     private fun recents(context: Context): PendingIntent = PendingIntent.getActivity(

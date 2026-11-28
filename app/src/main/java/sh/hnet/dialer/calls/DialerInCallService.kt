@@ -10,6 +10,8 @@ import android.os.PowerManager
 import android.telecom.Call
 import android.telecom.CallEndpoint
 import android.telecom.InCallService
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,7 +41,8 @@ import sh.hnet.dialer.ui.incall.conferenceName
  */
 class DialerInCallService : InCallService() {
     private val app get() = application as DialerApplication
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Nothing that fails in the notification's pipeline may take the process – and with it the call's screen – down
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, _ -> })
     private var foreground = false
 
     /** The id the call's notification is under now (ringing or ongoing); null with none. */
@@ -60,7 +63,8 @@ class DialerInCallService : InCallService() {
                 // The screen's calls, not a conference's participants
                 val call = InCallScreen.primary(snapshot.live.filter { !it.participant })
                 // The screen goes dark at the ear while the sound is in the earpiece and the call is being placed or under way
-                val atEar = call != null && call.phase in setOf(CallPhase.CONNECTING, CallPhase.DIALING, CallPhase.ACTIVE) && snapshot.audio.current?.type == RouteType.EARPIECE
+                // (not while it waits for its SIM: the "Call with" sheet is in the hand)
+                val atEar = call != null && call.simChoices == null && call.phase in setOf(CallPhase.CONNECTING, CallPhase.DIALING, CallPhase.ACTIVE) && snapshot.audio.current?.type == RouteType.EARPIECE
                 proximity(atEar)
                 // Only what the notification shows: the system drops updates past five a second, so nothing else may cause one
                 call?.let {
@@ -87,13 +91,28 @@ class DialerInCallService : InCallService() {
                     }
                     // The avatar may be a photo read from the storage: off the main thread
                     val notification = withContext(Dispatchers.IO) {
-                        if (ongoing.call.phase == CallPhase.RINGING) {
-                            CallNotifications.incoming(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors, ongoing.headsUp)
-                        } else {
-                            CallNotifications.ongoing(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors)
+                        try {
+                            if (ongoing.call.phase == CallPhase.RINGING) {
+                                CallNotifications.incoming(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors, ongoing.headsUp)
+                            } else {
+                                CallNotifications.ongoing(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: RuntimeException) {
+                            // CallStyle refused it (an empty name, a bad picture): the plain notification still keeps the call's service,
+                            // and a ringing call, which it can't answer, gets its screen at once
+                            if (ongoing.call.phase == CallPhase.RINGING) withContext(Dispatchers.Main) { openScreen() }
+                            CallNotifications.ongoing(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors, callStyle = false)
                         }
                     }
-                    showOngoing(notification, ongoing)
+                    // One emission that fails is skipped; the pipeline – the notification, the proximity lock – goes on with the next
+                    try {
+                        showOngoing(notification, ongoing)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: RuntimeException) {
+                    }
                 }
         }
     }

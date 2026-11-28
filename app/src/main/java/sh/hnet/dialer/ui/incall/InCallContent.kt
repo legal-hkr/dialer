@@ -48,7 +48,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -136,13 +135,13 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
     val goingCaller = remember(going?.number, going?.presentation, going?.conference, going?.let { layout.sizes[it.id] }, book) { going?.let(named) }
     var keypad by rememberSaveable(call.id) { mutableStateOf(false) }
     // The tones sent in each call, shown again when the keypad comes back (SPEC §13.5), also after another call rang in between
-    val sentTones = remember { mutableStateMapOf<Long, String>() }
+    val sentTones = store.sentTones
     // The system asked for the keypad (onBringToForeground with the dialpad)
     // The keypad belongs to a call going on (one call or an emergency call; never the board, whose call is out of reach)
     val keypadFits = (layout.layout == Layout.CALL || layout.layout == Layout.CONFERENCE || layout.layout == Layout.EMERGENCY) && call.id != InCallScreen.NO_SCREEN_ID
     LaunchedEffect(keypadRequests) { if (keypadRequests > 0 && keypadFits) keypad = true }
     // Touched since the call failed: the card stays (a touch during the call doesn't count)
-    var touched by remember(call.id, layout.layout) { mutableStateOf(false) }
+    var touched by rememberSaveable(call.id, layout.layout) { mutableStateOf(false) }
     // Done with an ended call: the app's snackbar told about a failure that closed by itself; the screen closes unless another call has taken it over
     val done: (Boolean) -> Unit = { notice ->
         if (notice) store.failure.value = CallStore.FailureNotice(call, System.currentTimeMillis(), store.accountOf(call.id))
@@ -178,7 +177,10 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
         )
     }
     // A call waiting for its SIM (SPEC §10.2): the SIM remembered for its contact at once, else the sheet; closed without a choice, the call ends
-    snapshot.live.firstOrNull { it.simChoices != null }?.let { waiting -> WaitingSimSheet(waiting, book, region) }
+    // (not over a call ringing in: its slider comes first, the sheet comes back after)
+    if (layout.layout != Layout.INCOMING && layout.layout != Layout.WAITING) {
+        snapshot.live.firstOrNull { it.simChoices != null }?.let { waiting -> WaitingSimSheet(waiting, book, region) }
+    }
     // A wait (;) in the number: the rest of the tones go only when the user says so
     call.waitingTones?.let { tones -> WaitingTonesDialog(tones, onSend = { store.continueTones(call.id, true) }, onCancel = { store.continueTones(call.id, false) }) }
 

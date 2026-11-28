@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -72,14 +73,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
 import sh.hnet.dialer.calls.Caller
 import sh.hnet.dialer.calls.Callers
+import sh.hnet.dialer.data.BookState
 import sh.hnet.dialer.data.HistoryState
 import sh.hnet.dialer.model.CallEntry
 import sh.hnet.dialer.model.ContactRow
+import sh.hnet.dialer.model.PhoneBook
 import sh.hnet.dialer.model.Presentation
 import sh.hnet.dialer.model.Recents
 import sh.hnet.dialer.ui.blocking.rememberBlockTargets
@@ -132,7 +137,17 @@ fun CallDetailsScreen(
         )
         val first = calls.firstOrNull() ?: return@Column
         val region = remember { app.contactSource.region() }
-        val caller = remember(first.number, first.presentation, book) { Callers.of(context, first.number, first.presentation, book, region) }
+        // The contact through an index and an unknown number's place from the geocoder: off the main thread, the number meanwhile
+        // (the bare number meanwhile, nothing worked out: hidden and payphone callers are named at once, as they need nothing)
+        val placeholder = remember(first.number, first.presentation) {
+            if (first.presentation == Presentation.ALLOWED && first.number.isNotBlank()) Caller(first.number, null, null, null) else Callers.of(context, first.number, first.presentation, region) { null }
+        }
+        val caller by produceState(placeholder, first.number, first.presentation, book) {
+            value = withContext(Dispatchers.Default) {
+                val index = (book as? BookState.Ready)?.let { PhoneBook.ownerIndex(it.contacts) }.orEmpty()
+                Callers.of(context, first.number, first.presentation, region) { index[PhoneBook.numberKey(it)] }
+            }
+        }
         val number = first.number.takeIf { first.presentation == Presentation.ALLOWED && it.isNotBlank() }
         val targetNumbers = remember(calls, number, keys) {
             if (keys.isEmpty()) listOfNotNull(number) else calls.filter { it.presentation == Presentation.ALLOWED && it.number.isNotBlank() }.distinctBy { it.numberKey }.map { it.number }
@@ -154,7 +169,7 @@ fun CallDetailsScreen(
                 item(key = "hero") { Hero(first, caller, number, onEditBeforeCalling) }
                 if (number != null) {
                     item(key = "actions") {
-                        Box(Modifier.padding(top = 16.dp)) { Actions(number, caller.contact?.row, onOpenPerson, onEditBeforeCalling, onNoContactsApp) }
+                        Box(Modifier.padding(top = 16.dp)) { Actions(number, caller.contact?.row, known = caller !== placeholder, onOpenPerson, onEditBeforeCalling, onNoContactsApp) }
                     }
                 }
                 item(key = "calls") {
@@ -279,7 +294,7 @@ private fun Hero(first: CallEntry, caller: Caller, number: String?, onEditBefore
  * number, in this order.
  */
 @Composable
-private fun Actions(number: String, contact: ContactRow?, onOpenPerson: (ContactRow) -> Unit, onEditBeforeCalling: (String) -> Unit, onNoContactsApp: () -> Unit) {
+private fun Actions(number: String, contact: ContactRow?, known: Boolean, onOpenPerson: (ContactRow) -> Unit, onEditBeforeCalling: (String) -> Unit, onNoContactsApp: () -> Unit) {
     val context = LocalContext.current
     val calls = LocalCalls.current
     val clipboard = LocalClipboard.current
@@ -291,7 +306,8 @@ private fun Actions(number: String, contact: ContactRow?, onOpenPerson: (Contact
         if (contact != null) {
             add(Action(R.drawable.ic_contacts, R.string.label_open_person) { onOpenPerson(contact) })
         } else {
-            add(Action(R.drawable.ic_person_add, R.string.label_add_short) { if (!ContactIntents.newContact(context, number)) onNoContactsApp() })
+            // Not before the number's contact is looked up: a quick tap would add a contact that exists
+            add(Action(R.drawable.ic_person_add, R.string.label_add_short) { if (known && !ContactIntents.newContact(context, number)) onNoContactsApp() })
         }
         add(Action(R.drawable.ic_content_copy, R.string.button_copy) {
             // No snackbar: the system shows its own confirmation of a copy

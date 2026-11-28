@@ -4,6 +4,7 @@ package sh.hnet.dialer.ui
 
 import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -78,6 +79,7 @@ import sh.hnet.dialer.model.ContactRow
 import sh.hnet.dialer.model.ListSettings
 import sh.hnet.dialer.model.NumberInput
 import sh.hnet.dialer.model.Recents
+import sh.hnet.dialer.model.RecentsFilter
 import sh.hnet.dialer.phone.Access
 import sh.hnet.dialer.ui.blocking.BlockedNumbersScreen
 import sh.hnet.dialer.ui.blocking.BlockingScreen
@@ -160,6 +162,8 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
     LaunchedEffect(request) {
         val wanted = request?.tab ?: return@LaunchedEffect
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        // Recents from outside (a missed call's notification, the history's intent) with filter All (SPEC §3.2): the missed call is in it
+        if (wanted == Tab.RECENTS) app.recentsFilter.value = RecentsFilter.ALL
         tab = wanted
         previousTab = null
         // Call back from a missed-call notification: called the app's way (permission, emergency rules); its calls seen, as the user acted on them
@@ -221,6 +225,8 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
     val shift = with(density) { 30.dp.roundToPx() }
 
     val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    // A page's own Back leaves only while it is on top: a fast double tap during the pop doesn't take the page under it too
+    val backFrom: (NavKey) -> () -> Unit = { key -> { if (stack.size > 1 && stack.lastOrNull() == key) stack.removeAt(stack.lastIndex) } }
     // A fast double tap pushes a page once
     val open: (Screen) -> Unit = { if (stack.lastOrNull() != it) stack.add(it) }
     val openSettings = { open(Screen.Settings) }
@@ -244,7 +250,9 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
     // Recents is selecting: no navigation bar meanwhile
     var selecting by remember { mutableStateOf(false) }
     // A delete waiting for its Undo is carried out when the app leaves (as Contacts)
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.history.commit() }
+    // Not for a recreation (dark mode, the language): the delete keeps waiting, and is carried out at the next real stop
+    val activity = LocalActivity.current
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (activity?.isChangingConfigurations != true) app.history.commit() }
 
     if (wizard) {
         WizardScreen(onDone = {
@@ -328,7 +336,7 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                 }
                             }
                         }
-                        entry<Screen.Search> { key -> SearchScreen(key.query, key.t9, onBack = back, onOpenPerson = openPerson, onOpenDetails = { open(Screen.CallDetails(it)) }) }
+                        entry<Screen.Search> { key -> SearchScreen(key.query, key.t9, onBack = backFrom(key), onOpenPerson = openPerson, onOpenDetails = { open(Screen.CallDetails(it)) }) }
                         entry<Screen.Person> { key ->
                             PersonScreen(
                                 key.lookupKey,
@@ -366,13 +374,13 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                 },
                             )
                         }
-                        entry<Screen.SettingsCalls> { CallsSettingsScreen(onBack = back, onOpenSimForPeople = { open(Screen.SimForPeople) }, snackbars = snackbars, messageScope = scope) }
-                        entry<Screen.SimForPeople> { SimForPeopleScreen(onBack = back, snackbars = snackbars, messageScope = scope) }
-                        entry<Screen.SettingsBlocking> { BlockingScreen(onBack = back, onOpenList = { open(Screen.BlockedNumbers) }) }
-                        entry<Screen.BlockedNumbers> { BlockedNumbersScreen(onBack = back, snackbars = snackbars, messageScope = scope) }
+                        entry<Screen.SettingsCalls> { CallsSettingsScreen(onBack = backFrom(Screen.SettingsCalls), onOpenSimForPeople = { open(Screen.SimForPeople) }, snackbars = snackbars, messageScope = scope) }
+                        entry<Screen.SimForPeople> { SimForPeopleScreen(onBack = backFrom(Screen.SimForPeople), snackbars = snackbars, messageScope = scope) }
+                        entry<Screen.SettingsBlocking> { BlockingScreen(onBack = backFrom(Screen.SettingsBlocking), onOpenList = { open(Screen.BlockedNumbers) }) }
+                        entry<Screen.BlockedNumbers> { BlockedNumbersScreen(onBack = backFrom(Screen.BlockedNumbers), snackbars = snackbars, messageScope = scope) }
                         entry<Screen.Settings> {
                             SettingsRootScreen(
-                                onBack = back,
+                                onBack = backFrom(Screen.Settings),
                                 onOpenCalls = { open(Screen.SettingsCalls) },
                                 onOpenAppearance = { open(Screen.SettingsAppearance) },
                                 onOpenBlocking = { open(Screen.SettingsBlocking) },
@@ -383,18 +391,18 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                         }
                         entry<Screen.SettingsAbout> {
                             AboutScreen(
-                                onBack = back,
+                                onBack = backFrom(Screen.SettingsAbout),
                                 onOpenWhatsNew = { open(Screen.SettingsWhatsNew) },
                                 onOpenLicense = { open(Screen.SettingsLicense) },
                                 onOpenLicenses = { open(Screen.SettingsLicenses) },
                             )
                         }
-                        entry<Screen.SettingsAppearance> { AppearanceScreen(onBack = back) }
-                        entry<Screen.SettingsLicenses> { LicensesScreen(onBack = back) }
-                        entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
-                        entry<Screen.SettingsReset> { ResetScreen(onBack = back) }
-                        entry<Screen.SettingsWhatsNew> { WhatsNewScreen(onBack = back) }
-                        entry<Screen.SettingsLicense> { AppLicenseScreen(onBack = back) }
+                        entry<Screen.SettingsAppearance> { AppearanceScreen(onBack = backFrom(Screen.SettingsAppearance)) }
+                        entry<Screen.SettingsLicenses> { LicensesScreen(onBack = backFrom(Screen.SettingsLicenses)) }
+                        entry<Screen.SettingsLanguage> { LanguageScreen(onBack = backFrom(Screen.SettingsLanguage)) }
+                        entry<Screen.SettingsReset> { ResetScreen(onBack = backFrom(Screen.SettingsReset)) }
+                        entry<Screen.SettingsWhatsNew> { WhatsNewScreen(onBack = backFrom(Screen.SettingsWhatsNew)) }
+                        entry<Screen.SettingsLicense> { AppLicenseScreen(onBack = backFrom(Screen.SettingsLicense)) }
                     },
                 )
                 // One host for every page: above the navigation bar on the destinations, above the system's area elsewhere
