@@ -30,6 +30,10 @@ sealed interface Screen : NavKey {
 
     @Serializable data object SettingsAppearance : Screen
 
+    /** Settings › Calls (SPEC §21.2) and its SIM card for contacts. */
+    @Serializable data object SettingsCalls : Screen
+    @Serializable data object SimForPeople : Screen
+
     /** Settings › Blocking (SPEC §18.1) and its list of blocked numbers (§18.2). */
     @Serializable data object SettingsBlocking : Screen
     @Serializable data object BlockedNumbers : Screen

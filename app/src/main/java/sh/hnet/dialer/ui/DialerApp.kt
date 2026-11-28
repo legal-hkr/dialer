@@ -2,7 +2,10 @@
 
 package sh.hnet.dialer.ui
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.fadeIn
@@ -97,10 +100,12 @@ import sh.hnet.dialer.ui.recents.deleteWithUndo
 import sh.hnet.dialer.ui.settings.AboutScreen
 import sh.hnet.dialer.ui.settings.AppLicenseScreen
 import sh.hnet.dialer.ui.settings.AppearanceScreen
+import sh.hnet.dialer.ui.settings.CallsSettingsScreen
 import sh.hnet.dialer.ui.settings.LanguageScreen
 import sh.hnet.dialer.ui.settings.LicensesScreen
 import sh.hnet.dialer.ui.settings.ResetScreen
 import sh.hnet.dialer.ui.settings.SettingsRootScreen
+import sh.hnet.dialer.ui.settings.SimForPeopleScreen
 import sh.hnet.dialer.ui.settings.WhatsNewScreen
 import sh.hnet.dialer.ui.welcome.WizardScreen
 
@@ -137,6 +142,8 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
         app.history.refreshAccess()
         // The blocked list too: the role may have come or gone meanwhile
         app.blocked.refresh()
+        // And the calling accounts (a SIM added, a default chosen in the system)
+        app.sims.refresh()
         onPauseOrDispose {}
     }
 
@@ -183,6 +190,17 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
     val whatsNew = stringResource(R.string.whats_new_title)
     // The first run (SPEC §20): the wizard instead of the app until it is done
     var wizard by rememberSaveable { mutableStateOf(!Access.wizardDone(app)) }
+    // An install that had the role before the SIMs came (4b): the phone numbers asked once, outside the wizard
+    val askNumbers = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        // An empty answer is a request the system dropped (another was showing): asked again on the next start
+        if (result.isNotEmpty()) Access.markPhoneNumbersAsked(app)
+        app.sims.refresh()
+    }
+    LaunchedEffect(wizard) {
+        if (!wizard && Access.isDefaultDialer(app) && !Access.phoneNumbersGranted(app) && !Access.phoneNumbersAsked(app)) {
+            askNumbers.launch(arrayOf(Manifest.permission.READ_PHONE_NUMBERS))
+        }
+    }
     // Not over the wizard: the notice waits for the app
     LaunchedEffect(wizard) {
         if (wizard) return@LaunchedEffect
@@ -348,11 +366,14 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                 },
                             )
                         }
+                        entry<Screen.SettingsCalls> { CallsSettingsScreen(onBack = back, onOpenSimForPeople = { open(Screen.SimForPeople) }, snackbars = snackbars, messageScope = scope) }
+                        entry<Screen.SimForPeople> { SimForPeopleScreen(onBack = back, snackbars = snackbars, messageScope = scope) }
                         entry<Screen.SettingsBlocking> { BlockingScreen(onBack = back, onOpenList = { open(Screen.BlockedNumbers) }) }
                         entry<Screen.BlockedNumbers> { BlockedNumbersScreen(onBack = back, snackbars = snackbars, messageScope = scope) }
                         entry<Screen.Settings> {
                             SettingsRootScreen(
                                 onBack = back,
+                                onOpenCalls = { open(Screen.SettingsCalls) },
                                 onOpenAppearance = { open(Screen.SettingsAppearance) },
                                 onOpenBlocking = { open(Screen.SettingsBlocking) },
                                 onOpenLanguage = { open(Screen.SettingsLanguage) },

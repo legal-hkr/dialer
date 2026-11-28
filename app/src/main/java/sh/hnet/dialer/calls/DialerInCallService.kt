@@ -67,7 +67,7 @@ class DialerInCallService : InCallService() {
                     // Only what the notification shows: nothing else may rebuild it
                     val trimmed = it.copy(
                         waitingTones = null, canMute = true, canHold = false, supportsHold = false, wifi = false, hd = false, emergency = false, forwarded = false, forwardedFrom = null,
-                        canMerge = false, canSeparate = false, canHangUpParticipant = false, canAddParticipant = false, canManage = false, merging = false,
+                        canMerge = false, canSeparate = false, canHangUpParticipant = false, canAddParticipant = false, canManage = false, merging = false, simChoices = null,
                     )
                     // A ringing call pops up only while its screen isn't in front
                     val headsUp = it.phase == CallPhase.RINGING && !shown

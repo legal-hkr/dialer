@@ -63,6 +63,8 @@ fun CallHost(calls: CallViewModel, snackbars: SnackbarHostState, messageScope: C
             }
         }
     }
+    // A call waiting for its SIM (SPEC §10.2)
+    SimRequestHost(calls)
     if (noVoicemailNumber) {
         AlertDialog(
             onDismissRequest = { noVoicemailNumber = false },

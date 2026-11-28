@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -70,12 +71,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.MainActivity
 import sh.hnet.dialer.R
 import sh.hnet.dialer.calls.CallStore
 import sh.hnet.dialer.calls.Caller
 import sh.hnet.dialer.calls.Callers
+import sh.hnet.dialer.data.BookState
 import sh.hnet.dialer.model.CallModel
 import sh.hnet.dialer.model.CallPhase
 import sh.hnet.dialer.model.InCallLayout
@@ -83,8 +86,10 @@ import sh.hnet.dialer.model.InCallScreen
 import sh.hnet.dialer.model.Layout
 import sh.hnet.dialer.model.ListSettings
 import sh.hnet.dialer.model.Presentation
+import sh.hnet.dialer.model.SimChoice
 import sh.hnet.dialer.model.StateLine
 import sh.hnet.dialer.model.Tile
+import sh.hnet.dialer.ui.calls.SimSheet
 import sh.hnet.dialer.ui.components.Avatar
 import sh.hnet.dialer.ui.components.DialogConfirmButton
 import sh.hnet.dialer.ui.components.DialogDismissButton
@@ -172,6 +177,8 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
             onClose = { participantsOpen = false },
         )
     }
+    // A call waiting for its SIM (SPEC §10.2): the SIM remembered for its contact at once, else the sheet; closed without a choice, the call ends
+    snapshot.live.firstOrNull { it.simChoices != null }?.let { waiting -> WaitingSimSheet(waiting, book, region) }
     // A wait (;) in the number: the rest of the tones go only when the user says so
     call.waitingTones?.let { tones -> WaitingTonesDialog(tones, onSend = { store.continueTones(call.id, true) }, onCancel = { store.continueTones(call.id, false) }) }
 
@@ -397,3 +404,40 @@ internal val CallModel.takesTones: Boolean get() = phase == CallPhase.ACTIVE || 
 
 /** The call's tiles in [layout] by kind, for the grid and the keypad's bottom row. */
 internal fun InCallLayout.tile(tile: Tile) = tiles.firstOrNull { it.tile == tile }
+
+/**
+ * "Call with" for a call Telecom holds until it has a SIM: the accounts it offers (the app's own list
+ * where it has them, else Telecom's names), with Remember for a contact's number. The SIM remembered
+ * for the contact is chosen at once, decided only once the memory and the contacts are read, so the
+ * sheet doesn't flash first.
+ */
+@Composable
+private fun WaitingSimSheet(call: CallModel, book: BookState, region: String) {
+    val context = LocalContext.current
+    val app = context.applicationContext as DialerApplication
+    val sims by app.sims.state.collectAsStateWithLifecycle()
+    val memory by app.simMemory.state.collectAsStateWithLifecycle()
+    val offered = call.simChoices.orEmpty()
+    val own = sims.accounts.filter { it.key in offered }
+    val accounts = if (own.size == offered.size) own else remember(call.id, offered) { app.calls.suggestedSims(call.id) }
+    // Not yet known whose number it is, or what was remembered: nothing shown for that moment
+    if (memory == null || book is BookState.Loading) return
+    val caller = remember(call.number, book) { Callers.of(context, call, book, region) }
+    val lookupKey = caller.contact?.row?.lookupKey
+    val remembered = lookupKey?.let { memory?.get(it) }?.let { SimChoice.resolve(it, accounts) }?.takeIf { it.enabled }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(call.id, remembered?.key) { remembered?.let { app.calls.selectSim(call.id, it.key) } }
+    if (remembered != null) return
+    val target = caller.detail?.let { stringResource(R.string.label_sim_line, caller.name, it) } ?: caller.name
+    SimSheet(
+        accounts = accounts,
+        target = target,
+        remember = lookupKey != null,
+        onPick = { key, keep ->
+            app.calls.selectSim(call.id, key)
+            val account = accounts.firstOrNull { it.key == key }
+            if (keep && lookupKey != null && account != null) scope.launch { app.simMemory.remember(lookupKey, account) }
+        },
+        onDismiss = { app.calls.end(call.id) },
+    )
+}

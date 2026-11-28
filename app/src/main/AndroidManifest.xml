@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <!-- The voicemail number for a long press on 1; with CALL_PHONE one dialog of the Phone group -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- Calling accounts: their names and the SIMs' own numbers through getPhoneAccount and SubscriptionManager.getPhoneNumber; the dialer role doesn't grant it, asked right after the role (stage 4b) -->
+    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
     <!-- Favorites, Contacts, search, T9 and the person page read the system's contacts; nothing is written (stage 1b) -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- The in-call service keeps the ongoing call notification as a foreground service of type phoneCall, which needs the dialer role (stage 2a, LOGIKA §6.7 point 5) -->

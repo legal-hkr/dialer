@@ -21,6 +21,7 @@ object Access {
     private const val WIZARD_DONE = "wizard_done"
     private const val ROLE_REFUSED = "role_refused"
     private const val ROLE_DIALOG_GONE = "role_dialog_gone"
+    private const val ASKED_PHONE_NUMBERS = "asked:phone_numbers"
 
     /**
      * A role request answered faster than this showed no dialog: the user ticked "Don't ask again",
@@ -42,6 +43,14 @@ object Access {
     fun fullScreenOn(context: Context): Boolean = context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
     fun contactsGranted(context: Context): Boolean = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
+    /** The calling accounts' names and the SIMs' numbers (LOGIKA §13): the dialer role doesn't grant it. */
+    fun phoneNumbersGranted(context: Context): Boolean = context.checkSelfPermission(Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED
+
+    /** Asked once after the role (or, on an install that had the role before 4b, once on start); never again by itself. */
+    fun phoneNumbersAsked(context: Context): Boolean = context.firstRun().getBoolean(ASKED_PHONE_NUMBERS, false)
+
+    fun markPhoneNumbersAsked(context: Context) = context.firstRun().edit { putBoolean(ASKED_PHONE_NUMBERS, true) }
 
     /**
      * The system's role dialog, while it still shows it; null once it came back without one (the

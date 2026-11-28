@@ -59,22 +59,30 @@ fun rememberAccess(): AccessHolder {
  * Set as the default phone app (SPEC §20): the system's role dialog while it still shows it, then
  * the system's Default apps page – at once when a request comes back without a dialog (the user
  * ticked "Don't ask again" on an earlier one). One request at a time: a double tap opens one dialog.
- * Right after the role, the contacts access if the role didn't bring it.
+ * Right after the role, the contacts access and the phone numbers if the role didn't bring them.
  */
 @Composable
 fun rememberRoleAsk(access: AccessHolder): () -> Unit {
     val context = LocalContext.current
     // When the pending request went out (elapsed time); 0 with none
     var askedAt by rememberSaveable { mutableLongStateOf(0L) }
-    val contacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { access.refresh() }
+    val contacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { access.refresh() }
     val role = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val noDialog = SystemClock.elapsedRealtime() - askedAt < Access.NO_DIALOG_MS
         askedAt = 0L
         if (Access.isDefaultDialer(context)) {
-            if (!Access.contactsGranted(context)) {
-                ContactsAccess.markRequested(context)
-                contacts.launch(Manifest.permission.READ_CONTACTS)
+            // What the role doesn't bring, in one go: the contacts, and the SIMs' names and numbers (the Phone group, which the role granted, so no dialog for it)
+            val missing = buildList {
+                if (!Access.contactsGranted(context)) {
+                    ContactsAccess.markRequested(context)
+                    add(Manifest.permission.READ_CONTACTS)
+                }
+                if (!Access.phoneNumbersGranted(context)) {
+                    Access.markPhoneNumbersAsked(context)
+                    add(Manifest.permission.READ_PHONE_NUMBERS)
+                }
             }
+            if (missing.isNotEmpty()) contacts.launch(missing.toTypedArray())
         } else {
             Access.markRoleRefused(context, noDialog)
             if (noDialog) Access.openDefaultApps(context)

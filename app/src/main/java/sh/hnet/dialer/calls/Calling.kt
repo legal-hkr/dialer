@@ -116,11 +116,17 @@ class Calling(private val context: Context) {
     /** After the phone permission was refused: the system dialer with the number, as far as an app without it can get. */
     fun handOver(number: String): CallOutcome = toSystemDialer(number)
 
-    /** The voicemail number of the default SIM, or null when none is set. */
+    /**
+     * The voicemail number of the default SIM; with two SIMs and no default (Telecom asks which, then
+     * calls that SIM's), of any SIM. Null when none is set.
+     */
     @SuppressLint("MissingPermission")
     fun voicemailNumber(): String? = if (!granted(Manifest.permission.READ_PHONE_STATE)) null else try {
         telephony.voiceMailNumber?.takeIf { it.isNotBlank() }
-    } catch (_: UnsupportedOperationException) {
+            ?: telecom.callCapablePhoneAccounts.takeIf { telecom.userSelectedOutgoingPhoneAccount == null }
+                ?.firstNotNullOfOrNull { handle -> telephony.createForPhoneAccountHandle(handle)?.voiceMailNumber?.takeIf { it.isNotBlank() } }
+    } catch (_: RuntimeException) {
+        // No telephony, a permission taken away meanwhile
         null
     }
 
@@ -146,6 +152,25 @@ class Calling(private val context: Context) {
     } catch (_: UnsupportedOperationException) {
         CallOutcome.FAILED
     }
+
+    /**
+     * A number or a code with the SIM the user chose ([account]; null: Telecom's own), for two SIMs or
+     * more (SPEC §10.1): a code goes to the chosen SIM's network too (a balance query, PIN codes).
+     */
+    @SuppressLint("MissingPermission")
+    fun performWith(action: DialAction, account: PhoneAccountHandle?): CallOutcome = when {
+        !canCall() -> CallOutcome.NEEDS_PERMISSION
+        action is DialAction.Number -> placeWith(action.number, account)
+        action is DialAction.Code -> placeWith(action.code, account).sentAsCode()
+        action is DialAction.PinCode -> try {
+            if (account != null && telecom.handleMmi(action.code, account)) CallOutcome.CODE_SENT else placeWith(action.code, account).sentAsCode()
+        } catch (_: SecurityException) {
+            placeWith(action.code, account).sentAsCode()
+        }
+        else -> perform(action)
+    }
+
+    private fun CallOutcome.sentAsCode() = if (this == CallOutcome.PLACED) CallOutcome.CODE_SENT else this
 
     @SuppressLint("MissingPermission")
     private fun place(number: String, outcome: CallOutcome = CallOutcome.PLACED): CallOutcome = placeUri(Uri.fromParts(PhoneAccount.SCHEME_TEL, number, null), outcome)

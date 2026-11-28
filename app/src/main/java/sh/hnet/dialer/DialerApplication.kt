@@ -13,10 +13,12 @@ import sh.hnet.dialer.data.BlockedNumbers
 import sh.hnet.dialer.data.CallHistory
 import sh.hnet.dialer.data.ContactBook
 import sh.hnet.dialer.data.ContactSource
+import sh.hnet.dialer.data.SimMemory
 import sh.hnet.dialer.model.NumberInput
 import sh.hnet.dialer.model.PhoneNumbers
 import sh.hnet.dialer.model.RecentsFilter
 import sh.hnet.dialer.notify.CallNotifications
+import sh.hnet.dialer.phone.SimAccounts
 
 class DialerApplication : Application() {
     /** Work that outlives a screen; lives as long as the process. */
@@ -37,6 +39,10 @@ class DialerApplication : Application() {
 
     /** The call history (LOGIKA §9.1), for Recents, its badge and the details. */
     val history: CallHistory by lazy { CallHistory(this, appScope) }
+
+    /** The calling accounts (LOGIKA §3) and the SIM remembered per contact (§5). */
+    val sims: SimAccounts by lazy { SimAccounts(this, appScope) }
+    val simMemory: SimMemory by lazy { SimMemory(this, appScope) }
 
     /** The system's blocked numbers (LOGIKA §10). */
     val blocked: BlockedNumbers by lazy { BlockedNumbers(this, appScope) }

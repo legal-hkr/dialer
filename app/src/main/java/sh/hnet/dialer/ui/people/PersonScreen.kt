@@ -35,6 +35,7 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,8 +71,10 @@ import sh.hnet.dialer.data.PersonDetails
 import sh.hnet.dialer.model.PhoneBook
 import sh.hnet.dialer.model.PhoneEntry
 import sh.hnet.dialer.model.Recents
+import sh.hnet.dialer.model.SimChoice
 import sh.hnet.dialer.ui.blocking.rememberBlockTargets
 import sh.hnet.dialer.ui.calls.LocalCalls
+import sh.hnet.dialer.ui.calls.SimSheet
 import sh.hnet.dialer.ui.components.Avatar
 import sh.hnet.dialer.ui.components.RowIcon
 import sh.hnet.dialer.ui.components.SettingsGroup
@@ -180,6 +184,8 @@ private fun PersonContent(
         SettingsGroup {
             details.phones.forEach { phone -> row { shapes -> NumberRow(phone, shapes, onEditBeforeCalling) } }
         }
+        // Two SIMs or more: the SIM this person's calls go out with (SPEC §7.2)
+        PersonSimRow(details.lookupKey)
         // The three latest calls with this person, and Show all (SPEC §7.2)
         if (calls.isNotEmpty()) {
             Column {
@@ -295,3 +301,50 @@ private fun NumberRow(phone: PhoneEntry, shapes: ListItemShapes, onEditBeforeCal
 
 /** How many of the latest calls the person page shows (SPEC §7.2). */
 private const val LATEST = 3
+
+/**
+ * The person's SIM (SPEC §7.2), only with two SIMs or more: "SIM card: Orange" – the remembered one
+ * ("Remembered for this person"), else the one calls would use ("Ask every time"); Change opens the
+ * sheet, where choosing remembers and "Ask every time" forgets.
+ */
+@Composable
+private fun PersonSimRow(lookupKey: String) {
+    val app = LocalContext.current.applicationContext as DialerApplication
+    val sims by app.sims.state.collectAsStateWithLifecycle()
+    val memory by app.simMemory.all.collectAsStateWithLifecycle(emptyMap())
+    if (sims.accounts.size < 2) return
+    val scope = rememberCoroutineScope()
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val remembered = memory[lookupKey]?.let { SimChoice.resolve(it, sims.accounts) }
+    val shown = remembered ?: sims.account(sims.defaultKey)
+    SettingsGroup {
+        row { shapes ->
+            SegmentedListItem(
+                onClick = { choosing = true },
+                shapes = shapes,
+                colors = settingsRowColors(),
+                leadingContent = { RowIcon(R.drawable.ic_sim_card) },
+                supportingContent = { Text(stringResource(if (remembered != null) R.string.label_sim_remembered_person else R.string.label_sim_ask_every_time)) },
+                trailingContent = { TextButton(onClick = { choosing = true }) { Text(stringResource(R.string.button_change)) } },
+            ) {
+                Text(stringResource(R.string.label_sim_for_person, shown?.name ?: stringResource(R.string.label_choose_sim_short)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+    if (choosing) {
+        SimSheet(
+            accounts = sims.accounts,
+            target = null,
+            remember = false,
+            onPick = { key, _ ->
+                choosing = false
+                sims.account(key)?.let { account -> scope.launch { app.simMemory.remember(lookupKey, account) } }
+            },
+            onDismiss = { choosing = false },
+            askEveryTime = {
+                choosing = false
+                scope.launch { app.simMemory.forget(lookupKey) }
+            },
+        )
+    }
+}

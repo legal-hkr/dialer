@@ -33,7 +33,10 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -60,15 +63,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
 import sh.hnet.dialer.model.BookContact
 import sh.hnet.dialer.model.ContactRow
 import sh.hnet.dialer.model.DialAction
 import sh.hnet.dialer.model.PhoneBook
 import sh.hnet.dialer.model.PhoneEntry
+import sh.hnet.dialer.model.SimAccount
+import sh.hnet.dialer.model.SimChoice
+import sh.hnet.dialer.model.SimPick
 import sh.hnet.dialer.phone.PhoneProblem
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.calls.showMessage
+import sh.hnet.dialer.ui.calls.slotLabel
 import sh.hnet.dialer.ui.components.ProblemCard
 import sh.hnet.dialer.ui.people.ContactIntents
 import sh.hnet.dialer.ui.people.typeLabel
@@ -95,6 +103,13 @@ fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, onO
     val owner = matches.owner?.takeIf { (_, phone) -> PhoneBook.numberKey(phone.number) == PhoneBook.numberKey(input.text) }
     val place = remember(input.text, emergency) { if (emergency) null else model.place(input.text) }
     val act: (DialAction?) -> Unit = { action -> action?.let { calls.perform(it, fromKeypad = true) } }
+    // Two SIMs or more (SPEC §10.1): the SIM the call would use for this number, and the others in the button's menu
+    val app = context.applicationContext as DialerApplication
+    val sims by app.sims.state.collectAsStateWithLifecycle()
+    val memory by app.simMemory.all.collectAsStateWithLifecycle(emptyMap())
+    val remembered = owner?.let { memory[it.first.row.lookupKey] }
+    val pick = remember(sims, remembered) { SimChoice.pick(sims.accounts, remembered, sims.defaultKey) }
+    val split = !emergency && sims.accounts.size > 1
 
     val tones = remember { KeyTones(context) }
     LifecycleResumeEffect(tones) {
@@ -163,6 +178,8 @@ fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, onO
             PlaceLine(emergency, owner, place)
             Spacer(Modifier.height(8.dp))
             DialPad(
+                // Smaller keys while the call button has two lines
+                keyHeight = if (split) 56.dp else 64.dp,
                 onPress = tones::start,
                 onRelease = { tones.stop(it) },
                 onKey = { act(model.key(it)) },
@@ -175,7 +192,19 @@ fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, onO
                 },
             )
             Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp), contentAlignment = Alignment.Center) {
-                CallButton(emergency, onCall = { act(model.call()) })
+                if (split) {
+                    SimCallButton(
+                        accounts = sims.accounts,
+                        pick = pick,
+                        rememberedKey = remembered?.let { SimChoice.resolve(it, sims.accounts)?.key },
+                        onCall = { act(model.call()) },
+                        // With nothing typed Call fills in the last number; the SIMs wait for one
+                        menuEnabled = input.text.isNotEmpty(),
+                        onCallWith = { key -> calls.callWith(input.text, key, fromKeypad = true) },
+                    )
+                } else {
+                    CallButton(emergency, onCall = { act(model.call()) })
+                }
             }
         }
     }
@@ -318,6 +347,65 @@ private fun CallButton(emergency: Boolean, onCall: () -> Unit) {
             modifier = Modifier.height(64.dp).widthIn(min = 144.dp).semantics { contentDescription = call },
         ) {
             Icon(painterResource(R.drawable.ic_call_filled), contentDescription = null, modifier = Modifier.size(28.dp))
+        }
+    }
+}
+
+/**
+ * Call with two SIMs or more (SPEC §10.1): a split button – Call with the SIM it will use (the
+ * remembered, the default, else "Choose SIM") on a second line, and the arrow opening the SIMs in
+ * slot order; a SIM from the menu calls once and changes no memory.
+ */
+@Composable
+private fun SimCallButton(accounts: List<SimAccount>, pick: SimPick, rememberedKey: String?, menuEnabled: Boolean, onCall: () -> Unit, onCallWith: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val chosen = (pick as? SimPick.Account)?.key
+    val second = accounts.firstOrNull { it.key == chosen }?.name ?: stringResource(R.string.label_choose_sim_short)
+    val choose = stringResource(R.string.content_description_choose_sim)
+    Box {
+        SplitButtonLayout(
+            leadingButton = {
+                SplitButtonDefaults.LeadingButton(onClick = onCall, modifier = Modifier.height(64.dp)) {
+                    Icon(painterResource(R.drawable.ic_call_filled), contentDescription = null, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(stringResource(R.string.button_call), style = MaterialTheme.typography.titleMedium)
+                        Text(second, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            },
+            trailingButton = {
+                SplitButtonDefaults.TrailingButton(checked = open, onCheckedChange = { open = it }, enabled = menuEnabled, modifier = Modifier.height(64.dp).width(56.dp).semantics { contentDescription = choose }) {
+                    Icon(painterResource(if (open) R.drawable.ic_arrow_drop_up else R.drawable.ic_arrow_drop_down), contentDescription = null)
+                }
+            },
+        )
+        DropdownMenuPopup(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+                accounts.forEachIndexed { index, account ->
+                    val slot = slotLabel(account)
+                    val line = when {
+                        !account.enabled -> stringResource(R.string.label_sim_off)
+                        account.key == rememberedKey && account.slot != null -> stringResource(R.string.label_sim_remembered, account.slot)
+                        else -> slot
+                    }
+                    SelectableDropdownMenuItem(
+                        selected = account.key == chosen,
+                        onClick = {
+                            open = false
+                            onCallWith(account.key)
+                        },
+                        text = { Text(account.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        shapes = MenuDefaults.itemShape(index, accounts.size),
+                        supportingText = line?.let { { Text(it) } },
+                        // As board 05: the SIM's icon first, a check at the end of the one Call would use
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_sim_card), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                        selectedLeadingIcon = { Icon(painterResource(R.drawable.ic_sim_card), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                        trailingContent = { if (account.key == chosen) Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                        enabled = account.enabled,
+                    )
+                }
+            }
         }
     }
 }

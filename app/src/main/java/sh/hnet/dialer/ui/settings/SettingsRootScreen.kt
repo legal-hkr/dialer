@@ -26,11 +26,11 @@ import sh.hnet.dialer.ui.components.SystemDialerCard
 
 /**
  * The Settings root (opened from the home, so with Back), grouped as the family's: the app's own pages
- * first (SPEC §21.1; Appearance now, Calls, Blocking and Voicemail with their stages), then App
+ * first (SPEC §21.1; Calls, Appearance, Blocking, Voicemail with its stage), then App
  * (language), Data (reset), then About on its own.
  */
 @Composable
-fun SettingsRootScreen(onBack: () -> Unit, onOpenAppearance: () -> Unit, onOpenBlocking: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
+fun SettingsRootScreen(onBack: () -> Unit, onOpenCalls: () -> Unit, onOpenAppearance: () -> Unit, onOpenBlocking: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
     val context = LocalContext.current
     val version = BuildConfig.VERSION_NAME.removePrefix("v")
     val language = appLanguages.firstOrNull { it.tag == currentLanguageTag(context) } ?: appLanguages.first()
@@ -48,6 +48,9 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenAppearance: () -> Unit, onOpenB
     }
     SettingsPage(title = stringResource(R.string.title_settings), onBack = onBack) {
         SettingsGroup {
+            row { shapes ->
+                SettingsNavigationRow(shapes, R.drawable.ic_call, stringResource(R.string.title_calls_settings), stringResource(R.string.desc_calls_settings), onClick = onOpenCalls)
+            }
             row { shapes ->
                 SettingsNavigationRow(shapes, R.drawable.ic_palette, stringResource(R.string.title_display), stringResource(R.string.desc_display), onClick = onOpenAppearance)
             }

@@ -30,6 +30,8 @@ import sh.hnet.dialer.model.CallPhase
 import sh.hnet.dialer.model.EndReason
 import sh.hnet.dialer.model.Presentation
 import sh.hnet.dialer.model.RouteType
+import sh.hnet.dialer.model.SimAccount
+import sh.hnet.dialer.phone.SimAccounts
 
 /**
  * The calls as the app sees them (LOGIKA §6.1), one for the process: what [DialerInCallService] hears
@@ -120,6 +122,18 @@ class CallStore(private val app: DialerApplication) {
     /** Calls a merge is under way with. */
     private val merging = HashSet<Long>()
 
+    /** The accounts Telecom offers a call waiting for its SIM. */
+    private val suggested = HashMap<Long, List<PhoneAccountHandle>>()
+
+    /** Calls whose SIM was chosen, until Telecom leaves the wait. */
+    private val selected = HashSet<Long>()
+
+    /** A call's offered SIMs with Telecom's own names, for a sheet the app's account list can't fill (no phone permission, not read yet). */
+    fun suggestedSims(id: Long): List<SimAccount> = suggested[id].orEmpty().map { handle ->
+        val name = runCatching { service?.getSystemService(TelecomManager::class.java)?.getPhoneAccount(handle)?.label?.toString() }.getOrNull()?.takeIf { it.isNotBlank() } ?: handle.id
+        SimAccount(SimAccounts.keyOf(handle), name, null, esim = false, number = null, enabled = true)
+    }
+
     /** When each conference came to be (first seen as one): its time runs from the merge (SPEC §14.3), not from its host call's start. */
     private val conferenceSince = HashMap<Long, Long>()
 
@@ -153,6 +167,8 @@ class CallStore(private val app: DialerApplication) {
         ids.clear()
         participants.clear()
         merging.clear()
+        suggested.clear()
+        selected.clear()
         conferenceSince.clear()
         plainCalls.clear()
         provisionalSince.clear()
@@ -222,6 +238,8 @@ class CallStore(private val app: DialerApplication) {
     }
 
     private fun forget(id: Long): Boolean {
+        suggested.remove(id)
+        selected.remove(id)
         conferenceSince.remove(id)
         plainCalls.remove(id)
         provisionalSince.remove(id)
@@ -272,16 +290,33 @@ class CallStore(private val app: DialerApplication) {
     }
 
     /**
-     * Telecom asks for an account (several SIMs and no default, LOGIKA §5): until the SIM sheet of 4b,
-     * the first of its suggestions (which list every account it offers) is taken. Never with one SIM
-     * (the owner's).
+     * Telecom asks for an account (several SIMs and no default, LOGIKA §5; a call this app didn't place
+     * with its SIM: another app's, a code, voicemail): the accounts it suggests wait for the in-call
+     * screen's "Call with" sheet. Never with one SIM (the owner's).
      */
     private fun selectAccountIfAsked(call: Call) {
-        if (call.details.state != Call.STATE_SELECT_PHONE_ACCOUNT) return
-        val suggestions = call.details.intentExtras?.getParcelableArrayList(Call.EXTRA_SUGGESTED_PHONE_ACCOUNTS, PhoneAccountSuggestion::class.java)
-        val account = suggestions?.firstOrNull()?.phoneAccountHandle
+        val id = ids[call] ?: return
+        if (call.details.state != Call.STATE_SELECT_PHONE_ACCOUNT) {
+            suggested.remove(id)
+            selected.remove(id)
+            return
+        }
+        // Chosen: Telecom says so (the account, then CONNECTING) a moment later; the sheet doesn't come back meanwhile
+        if (id in suggested || id in selected || call.details.accountHandle != null) return
+        val handles = call.details.intentExtras?.getParcelableArrayList(Call.EXTRA_SUGGESTED_PHONE_ACCOUNTS, PhoneAccountSuggestion::class.java)
+            ?.map { it.phoneAccountHandle }.orEmpty()
         // Nothing to call with: ended rather than left waiting for a choice nobody can make
-        if (account != null) call.phoneAccountSelected(account, false) else call.disconnect()
+        if (handles.isEmpty()) call.disconnect() else suggested[id] = handles
+    }
+
+    /** The sheet's choice for a call waiting for its SIM. */
+    fun selectSim(id: Long, key: String) {
+        val handle = suggested[id]?.firstOrNull { SimAccounts.keyOf(it) == key } ?: return
+        suggested.remove(id)
+        // Once: Telecom keeps one pending choice for all calls, so a second answer could reach another call's
+        if (!selected.add(id)) return
+        live[id]?.phoneAccountSelected(handle, false)
+        publish()
     }
 
     private fun publish() {
@@ -354,6 +389,7 @@ class CallStore(private val app: DialerApplication) {
             canMerge = call.conferenceableCalls.isNotEmpty() || details.can(Call.Details.CAPABILITY_MERGE_CONFERENCE),
             canManage = details.can(Call.Details.CAPABILITY_MANAGE_CONFERENCE),
             merging = id in merging,
+            simChoices = suggested[id]?.map(SimAccounts::keyOf),
             canSeparate = details.can(Call.Details.CAPABILITY_SEPARATE_FROM_CONFERENCE),
             canHangUpParticipant = details.can(Call.Details.CAPABILITY_DISCONNECT_FROM_CONFERENCE),
             canAddParticipant = details.can(Call.Details.CAPABILITY_ADD_PARTICIPANT),
