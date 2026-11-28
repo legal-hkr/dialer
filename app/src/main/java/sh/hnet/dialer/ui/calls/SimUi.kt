@@ -45,6 +45,7 @@ fun slotLabel(account: SimAccount): String? = account.slot?.let { stringResource
  * "Ask every time" forgets.
  *
  * @param target The line under the title ("Anna Nowak, komórka +48 601 234 567"); none from the person page
+ * @param defaultName The system's default SIM: forgetting then means calling with it, said as "Default SIM (Orange)" instead of "Ask every time"
  */
 @Composable
 fun SimSheet(
@@ -54,6 +55,7 @@ fun SimSheet(
     onPick: (key: String, remember: Boolean) -> Unit,
     onDismiss: () -> Unit,
     askEveryTime: (() -> Unit)? = null,
+    defaultName: String? = null,
 ) {
     var keep by rememberSaveable { mutableStateOf(true) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -83,8 +85,13 @@ fun SimSheet(
                     }
                 }
                 askEveryTime?.let { forget ->
-                    SegmentedListItem(onClick = forget, shapes = groupShapes(rows - 1, rows), colors = settingsRowColors(), leadingContent = { RowIcon(R.drawable.ic_help) }) {
-                        Text(stringResource(R.string.label_sim_ask_every_time))
+                    SegmentedListItem(
+                        onClick = forget,
+                        shapes = groupShapes(rows - 1, rows),
+                        colors = settingsRowColors(),
+                        leadingContent = { RowIcon(if (defaultName != null) R.drawable.ic_sim_card else R.drawable.ic_help) },
+                    ) {
+                        Text(defaultName?.let { stringResource(R.string.label_sim_use_default, it) } ?: stringResource(R.string.label_sim_ask_every_time), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

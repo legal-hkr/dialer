@@ -303,9 +303,11 @@ private fun NumberRow(phone: PhoneEntry, shapes: ListItemShapes, onEditBeforeCal
 private const val LATEST = 3
 
 /**
- * The person's SIM (SPEC §7.2), only with two SIMs or more: "SIM card: Orange" – the remembered one
- * ("Remembered for this person"), else the one calls would use ("Ask every time"); Change opens the
- * sheet, where choosing remembers and "Ask every time" forgets.
+ * The person's SIM (SPEC §7.2), only with two SIMs or more: "SIM card: Play" – the remembered one
+ * ("Remembered for this person"), else the system's default ("Default SIM", the owner's choice of
+ * 28 Nov 2026 over the SPEC's "Ask every time", which wasn't true then), else "Choose SIM" ("Ask
+ * every time"); Change opens the sheet, where choosing remembers and the last row forgets – named
+ * "Default SIM (Orange)" where there is one, since the calls then go with it.
  */
 @Composable
 private fun PersonSimRow(lookupKey: String) {
@@ -324,7 +326,17 @@ private fun PersonSimRow(lookupKey: String) {
                 shapes = shapes,
                 colors = settingsRowColors(),
                 leadingContent = { RowIcon(R.drawable.ic_sim_card) },
-                supportingContent = { Text(stringResource(if (remembered != null) R.string.label_sim_remembered_person else R.string.label_sim_ask_every_time)) },
+                supportingContent = {
+                    Text(
+                        stringResource(
+                            when {
+                                remembered != null -> R.string.label_sim_remembered_person
+                                shown != null -> R.string.label_sim_default
+                                else -> R.string.label_sim_ask_every_time
+                            },
+                        ),
+                    )
+                },
                 trailingContent = { TextButton(onClick = { choosing = true }) { Text(stringResource(R.string.button_change)) } },
             ) {
                 Text(stringResource(R.string.label_sim_for_person, shown?.name ?: stringResource(R.string.label_choose_sim_short)), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -345,6 +357,7 @@ private fun PersonSimRow(lookupKey: String) {
                 choosing = false
                 scope.launch { app.simMemory.forget(lookupKey) }
             },
+            defaultName = sims.account(sims.defaultKey)?.name,
         )
     }
 }

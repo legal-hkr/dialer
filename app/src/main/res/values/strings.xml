@@ -332,4 +332,6 @@
     <string name="desc_quick_responses_row">Declining with a message</string>
     <string name="title_accessibility">Accessibility</string>
     <string name="desc_accessibility">TTY, RTT, hearing aids</string>
+    <string name="label_sim_default">Default SIM</string>
+    <string name="label_sim_use_default">Default SIM (%1$s)</string>
 </resources>
