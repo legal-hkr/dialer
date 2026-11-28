@@ -337,4 +337,11 @@
     <string name="label_sim_use_default">Default SIM (%1$s)</string>
     <string name="label_voicemail_call">Voicemail</string>
     <string name="title_sounds">Sounds and vibration</string>
+    <string name="button_decline_with_message">Decline with message</string>
+    <string name="label_message_to">To: %1$s, %2$s</string>
+    <string name="label_message_to_number">To: %1$s</string>
+    <string name="button_write_own">Write your own</string>
+    <string name="hint_message">Message</string>
+    <string name="button_send_and_decline">Send and decline</string>
+    <string name="button_edit_quick_responses">Edit quick responses</string>
 </resources>

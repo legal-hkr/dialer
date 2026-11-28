@@ -91,6 +91,7 @@ class CallStore(private val app: DialerApplication) {
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) = changed(call)
         override fun onDetailsChanged(call: Call, details: Call.Details) = changed(call)
+        override fun onCannedTextResponsesLoaded(call: Call, cannedTextResponses: List<String>) = changed(call)
 
         // Merging and splitting: who is whose participant, and what can be merged
         override fun onParentChanged(call: Call, parent: Call?) = changed(call)
@@ -129,6 +130,9 @@ class CallStore(private val app: DialerApplication) {
 
     /** The tones sent in each call (SPEC §13.5): shown again when the keypad comes back, for the whole call, also after the screen was recreated. */
     val sentTones = mutableStateMapOf<Long, String>()
+
+    /** Calls declined with a message: one message each. */
+    private val declinedWithMessage = HashSet<Long>()
 
     /** Calls placed to voicemail: named so after Telephony gives them the number. */
     private val voicemailCalls = HashSet<Long>()
@@ -179,6 +183,7 @@ class CallStore(private val app: DialerApplication) {
         selected.clear()
         sentTones.clear()
         voicemailCalls.clear()
+        declinedWithMessage.clear()
         conferenceSince.clear()
         plainCalls.clear()
         provisionalSince.clear()
@@ -252,6 +257,7 @@ class CallStore(private val app: DialerApplication) {
         selected.remove(id)
         sentTones.remove(id)
         voicemailCalls.remove(id)
+        declinedWithMessage.remove(id)
         conferenceSince.remove(id)
         plainCalls.remove(id)
         provisionalSince.remove(id)
@@ -383,6 +389,8 @@ class CallStore(private val app: DialerApplication) {
         return CallModel(
             id = id,
             voicemail = id in voicemailCalls,
+            canRespondViaText = details.can(Call.Details.CAPABILITY_RESPOND_VIA_TEXT),
+            quickResponses = call.cannedTextResponses,
             phase = phase,
             number = details.handle?.schemeSpecificPart,
             presentation = presentation,
@@ -446,6 +454,17 @@ class CallStore(private val app: DialerApplication) {
     fun answer(id: Long) = live[id]?.answer(VideoProfile.STATE_AUDIO_ONLY)
 
     fun decline(id: Long) = live[id]?.reject(Call.REJECT_REASON_DECLINED)
+
+    /**
+     * Declines [id] with [text], which Telecom sends to the caller itself (SPEC §12.3): once, and only
+     * while it rings – Telecom sends the text before it checks the call's state, so an answered call's
+     * caller would get it too.
+     */
+    fun declineWithMessage(id: Long, text: String) {
+        val call = live[id]?.takeIf { it.details.state == Call.STATE_RINGING || it.details.state == Call.STATE_SIMULATED_RINGING } ?: return
+        if (!declinedWithMessage.add(id)) return
+        call.reject(true, text)
+    }
 
     /** The volume key silenced Telecom's ringer: the calls ringing now stop moving on the screen (SPEC §4.4). */
     fun ringerSilenced() {

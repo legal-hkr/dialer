@@ -4,8 +4,10 @@ package sh.hnet.dialer.ui.incall
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.telecom.TelecomManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SharedTransitionLayout
@@ -131,6 +133,7 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
     val heldCaller = remember(held?.number, held?.presentation, held?.conference, held?.let { layout.sizes[it.id] }, book) { held?.let(named) }
     val participantCallers = remember(layout.participants, book) { layout.participants.map { it to Callers.of(context, it, book, region) } }
     var participantsOpen by rememberSaveable(call.id) { mutableStateOf(false) }
+    var messaging by rememberSaveable(call.id) { mutableStateOf(false) }
     val going = layout.other
     val goingCaller = remember(going?.number, going?.presentation, going?.conference, going?.let { layout.sizes[it.id] }, book) { going?.let(named) }
     var keypad by rememberSaveable(call.id) { mutableStateOf(false) }
@@ -181,6 +184,23 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
     if (layout.layout != Layout.INCOMING && layout.layout != Layout.WAITING) {
         snapshot.live.firstOrNull { it.simChoices != null }?.let { waiting -> WaitingSimSheet(waiting, book, region) }
     }
+    // Decline with a message (SPEC §12.3): over the ringing call it belongs to, while it still rings
+    if (messaging && (layout.layout == Layout.INCOMING || layout.layout == Layout.WAITING) && call.phase == CallPhase.RINGING && call.canRespondViaText) {
+        DeclineMessageSheet(
+            caller,
+            call.quickResponses,
+            onSend = { text ->
+                messaging = false
+                store.declineWithMessage(call.id, text)
+            },
+            // Telecom loads a call's responses once: edited ones count from the next call, so the sheet closes
+            onEditResponses = {
+                messaging = false
+                editQuickResponses(context)
+            },
+            onDismiss = { messaging = false },
+        )
+    }
     // A wait (;) in the number: the rest of the tones go only when the user says so
     call.waitingTones?.let { tones -> WaitingTonesDialog(tones, onSend = { store.continueTones(call.id, true) }, onCancel = { store.continueTones(call.id, false) }) }
 
@@ -205,7 +225,15 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                         val silenced = call.id in snapshot.silenced
                         when {
                             open -> InCallKeypad(layout, caller, snapshot.audio, sentTones[call.id].orEmpty(), onSent = { sentTones[call.id] = sentTones[call.id].orEmpty() + it }, onHide = { keypad = false }, store = store, morph = morph)
-                            layout.layout == Layout.INCOMING -> IncomingScreen(layout, caller, silenced, region, onAnswer = { store.answer(call.id) }, onDecline = { store.decline(call.id) })
+                            layout.layout == Layout.INCOMING -> IncomingScreen(
+                                layout,
+                                caller,
+                                silenced,
+                                region,
+                                onAnswer = { store.answer(call.id) },
+                                onDecline = { store.decline(call.id) },
+                                onDeclineWithMessage = { messaging = true },
+                            )
                             layout.layout == Layout.WAITING && goingCaller != null -> WaitingScreen(
                                 layout,
                                 caller,
@@ -215,6 +243,7 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                                 onHoldAndAnswer = { store.answer(call.id) },
                                 onEndAndAnswer = { layout.other?.let { store.endAndAnswer(call.id, it.id) } },
                                 onDecline = { store.decline(call.id) },
+                                onDeclineWithMessage = { messaging = true },
                             )
                             else -> Column(Modifier.fillMaxSize()) {
                                 // Two calls (SPEC §14.2): the held one in its row over the call going on
@@ -243,8 +272,24 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
 }
 
 /** Add call (SPEC §13.4): the app's Keypad over the call; on the lock screen only after unlocking. */
-private fun addCall(context: Context) {
-    val open = { context.startActivity(Intent(Intent.ACTION_DIAL).setClass(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+private fun addCall(context: Context) = unlockedThen(context) {
+    context.startActivity(Intent(Intent.ACTION_DIAL).setClass(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/**
+ * The system's quick responses page (Telecom's, not shown over the lock screen): asks to unlock first,
+ * so the call's screen isn't left hidden behind the keyguard.
+ */
+private fun editQuickResponses(context: Context) = unlockedThen(context) {
+    try {
+        context.startActivity(Intent(TelecomManager.ACTION_SHOW_RESPOND_VIA_SMS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: ActivityNotFoundException) {
+        // No such page: the responses stay as they are
+    }
+}
+
+/** [open] at once, or once the user unlocked when the screen is over the lock screen ([context] is the in-call activity). */
+private fun unlockedThen(context: Context, open: () -> Unit) {
     val keyguard = context.getSystemService(KeyguardManager::class.java)
     val activity = context as? Activity
     if (keyguard.isKeyguardLocked && activity != null) {

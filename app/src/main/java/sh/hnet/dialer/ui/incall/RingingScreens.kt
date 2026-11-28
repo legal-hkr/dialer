@@ -13,6 +13,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,20 +45,28 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import sh.hnet.dialer.R
 import sh.hnet.dialer.calls.Caller
@@ -69,10 +79,10 @@ import sh.hnet.dialer.ui.components.ProblemCard
 /**
  * A call ringing alone (SPEC §12.1, board 06): "Incoming call" (with a lock while locked), the caller
  * on the moving SoftBurst, the forwarding line, and the [AnswerSlider]. Over the lock screen all of it
- * works without unlocking. Decline with a message comes with stage 5.
+ * works without unlocking. Decline with a message (§12.3) above the slider, where Telecom can send one.
  */
 @Composable
-internal fun IncomingScreen(layout: InCallLayout, caller: Caller, silenced: Boolean, region: String, onAnswer: () -> Unit, onDecline: () -> Unit) {
+internal fun IncomingScreen(layout: InCallLayout, caller: Caller, silenced: Boolean, region: String, onAnswer: () -> Unit, onDecline: () -> Unit, onDeclineWithMessage: () -> Unit) {
     val call = layout.call
     val context = LocalContext.current
     val keyguard = context.getSystemService(KeyguardManager::class.java)
@@ -108,6 +118,13 @@ internal fun IncomingScreen(layout: InCallLayout, caller: Caller, silenced: Bool
             if (call.forwarded) Forwarded(call, region, Modifier.padding(top = 12.dp))
         }
         Spacer(Modifier.weight(1f))
+        if (call.canRespondViaText) {
+            FilledTonalButton(onClick = onDeclineWithMessage, modifier = Modifier.padding(bottom = 20.dp)) {
+                Icon(painterResource(R.drawable.ic_sms), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                Text(stringResource(R.string.button_decline_with_message))
+            }
+        }
         AnswerSlider(onAnswer, onDecline, Modifier.padding(bottom = 32.dp))
     }
 }
@@ -130,6 +147,7 @@ private fun Forwarded(call: CallModel, region: String, modifier: Modifier) {
  * A call ringing while another goes on (SPEC §14.1, board 08): the call going on in a row at the top,
  * the ringing caller, and three buttons – the phone is in hand, so no slider. Hold and answer only
  * when the call going on can be held: answering would otherwise end it, which End and answer says.
+ * A long press on Decline declines with a message (§14.1), where Telecom can send one.
  */
 @Composable
 internal fun WaitingScreen(
@@ -140,9 +158,28 @@ internal fun WaitingScreen(
     onHoldAndAnswer: () -> Unit,
     onEndAndAnswer: () -> Unit,
     onDecline: () -> Unit,
+    onDeclineWithMessage: () -> Unit,
 ) {
     val call = layout.call
     val going = layout.other ?: return
+    // A long press on Decline: the press held past the system's long-press time opens the message sheet, and its release declines nothing
+    val declineInteractions = remember { MutableInteractionSource() }
+    var longPressed by remember { mutableStateOf(false) }
+    val longPress = LocalViewConfiguration.current.longPressTimeoutMillis
+    val haptics = LocalHapticFeedback.current
+    val openMessage by rememberUpdatedState(onDeclineWithMessage)
+    LaunchedEffect(declineInteractions, call.canRespondViaText) {
+        if (!call.canRespondViaText) return@LaunchedEffect
+        declineInteractions.interactions.collectLatest { interaction ->
+            if (interaction is PressInteraction.Press) {
+                longPressed = false
+                delay(longPress)
+                longPressed = true
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                openMessage()
+            }
+        }
+    }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 16.dp, end = 16.dp)) {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -182,7 +219,23 @@ internal fun WaitingScreen(
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                 Text(stringResource(R.string.button_end_and_answer), style = MaterialTheme.typography.titleMedium)
             }
-            OutlinedButton(onClick = onDecline, modifier = wide, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+            val withMessage = stringResource(R.string.button_decline_with_message)
+            OutlinedButton(
+                onClick = { if (longPressed) longPressed = false else onDecline() },
+                // The long press as an action too (TalkBack's "double tap and hold")
+                modifier = if (call.canRespondViaText) {
+                    wide.semantics {
+                        onLongClick(withMessage) {
+                            onDeclineWithMessage()
+                            true
+                        }
+                    }
+                } else {
+                    wide
+                },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                interactionSource = declineInteractions,
+            ) {
                 Text(stringResource(R.string.button_decline), style = MaterialTheme.typography.titleMedium)
             }
         }

@@ -330,4 +330,11 @@
     <string name="label_sim_use_default">Domyślna karta (%1$s)</string>
     <string name="label_voicemail_call">Poczta głosowa</string>
     <string name="title_sounds">Dźwięki i wibracje</string>
+    <string name="button_decline_with_message">Odrzuć z wiadomością</string>
+    <string name="label_message_to">Do: %1$s, %2$s</string>
+    <string name="label_message_to_number">Do: %1$s</string>
+    <string name="button_write_own">Napisz własną</string>
+    <string name="hint_message">Wiadomość</string>
+    <string name="button_send_and_decline">Wyślij i odrzuć</string>
+    <string name="button_edit_quick_responses">Edytuj szybkie odpowiedzi</string>
 </resources>
