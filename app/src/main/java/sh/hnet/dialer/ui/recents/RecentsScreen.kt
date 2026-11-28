@@ -5,10 +5,12 @@ package sh.hnet.dialer.ui.recents
 import android.Manifest
 import android.content.ClipData
 import android.content.res.Resources
+import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -43,11 +45,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -64,11 +68,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -104,9 +110,13 @@ import sh.hnet.dialer.model.RecentDay
 import sh.hnet.dialer.model.RecentRow
 import sh.hnet.dialer.model.Recents
 import sh.hnet.dialer.model.RecentsFilter
+import sh.hnet.dialer.model.VoicemailProblem
+import sh.hnet.dialer.model.VoicemailSource
+import sh.hnet.dialer.model.VoicemailStatuses
 import sh.hnet.dialer.ui.HomeSearchBar
 import sh.hnet.dialer.ui.blocking.blockWithUndo
 import sh.hnet.dialer.ui.calls.LocalCalls
+import sh.hnet.dialer.ui.calls.showMessage
 import sh.hnet.dialer.ui.components.DialogConfirmButton
 import sh.hnet.dialer.ui.components.DialogDismissButton
 import sh.hnet.dialer.ui.components.EmptyState
@@ -168,8 +178,11 @@ fun RecentsScreen(
     // Voicemail gone from the history: its filter goes with its chip
     // Not while a delete waits: Undo may bring the last message back
     val waiting by history.waiting.collectAsStateWithLifecycle()
-    LaunchedEffect(ready, filter, waiting) {
-        if (filter == RecentsFilter.VOICEMAIL && ready != null && waiting == null && !Recents.hasVoicemail(ready.calls)) app.recentsFilter.value = RecentsFilter.ALL
+    // The visual voicemail sources: their state over the Voicemail filter, and the filter itself while one is set up (SPEC §17.1)
+    val sources by app.voicemailStatus.state.collectAsStateWithLifecycle()
+    val voicemail = ready != null && (Recents.hasVoicemail(ready.calls) || VoicemailStatuses.hasVisualVoicemail(sources))
+    LaunchedEffect(ready, filter, waiting, voicemail) {
+        if (filter == RecentsFilter.VOICEMAIL && ready != null && waiting == null && !voicemail) app.recentsFilter.value = RecentsFilter.ALL
     }
     val days = remember(ready, filter, zone) { ready?.let { Recents.days(it.calls, filter, zone) }.orEmpty() }
     val rows = remember(days) { days.flatMap { it.rows } }
@@ -216,8 +229,9 @@ fun RecentsScreen(
                     selected = selected,
                     selecting = selecting,
                     top = { AccessCards(access, cards) },
-                    filters = { Filters(filter, voicemail = Recents.hasVoicemail(ready.calls), enabled = !selecting) { app.recentsFilter.value = it } },
+                    filters = { Filters(filter, voicemail = voicemail, enabled = !selecting) { app.recentsFilter.value = it } },
                     below = {
+                        if (filter == RecentsFilter.VOICEMAIL) VoicemailProblemCard(sources, cards)
                         if (days.isEmpty()) {
                             Text(
                                 stringResource(emptyFilter(filter)),
@@ -231,7 +245,8 @@ fun RecentsScreen(
                     onShown = { ids -> if (ids.any { it !in shownUnseen }) shownUnseen = (shownUnseen + ids).distinct() },
                     onToggle = { key -> selected = if (key in selected) selected - key else selected + key },
                     onOpen = { row -> onOpenDetails(row.first.numberKey) },
-                    onDelete = { row -> deleteWithUndo(history, row.calls.map { it.id }, row.count, resources, snackbars, messageScope) },
+                    onDelete = { row -> deleteWithUndo(history, row.calls.map { it.id }, row.count, resources, snackbars, messageScope, voicemail = row.voicemail) },
+                    onPlaybackFailed = { text -> messageScope.showMessage(snackbars, text) },
                 )
             }
         }
@@ -242,8 +257,9 @@ fun RecentsScreen(
                 // Everything selected under All is the whole history: asked first, no Undo (SPEC §6.5)
                 wholeHistory = filter == RecentsFilter.ALL && chosen.size == rows.size,
                 onDone = { selected = emptyList() },
-                onDelete = { ids, count -> deleteWithUndo(history, ids, count, resources, snackbars, messageScope) },
-                onDeleteAll = { ids -> history.deleteNow(ids) },
+                onDelete = { ids, count -> deleteWithUndo(history, ids, count, resources, snackbars, messageScope, voicemail = chosen.all { it.voicemail } && chosen.size == 1) },
+                // The whole history is the calls: voicemails stay, as their source would delete them on the server too (as AOSP's dialer)
+                onDeleteAll = { ids -> history.deleteNow(ids.filterNot { id -> rows.any { row -> row.voicemail && row.key == id } }) },
                 onBlock = { numbers -> blockWithUndo(app.blocked, numbers, resources, snackbars, messageScope) },
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
             )
@@ -256,9 +272,13 @@ fun RecentsScreen(
  * has gone. The snackbar acts only on its own delete, and goes once that delete no longer waits
  * (carried out when the app left, replaced by another): an Undo that can't undo is never offered.
  */
-fun deleteWithUndo(history: CallHistory, ids: List<Long>, count: Int, resources: Resources, snackbars: SnackbarHostState, messageScope: CoroutineScope) {
+fun deleteWithUndo(history: CallHistory, ids: List<Long>, count: Int, resources: Resources, snackbars: SnackbarHostState, messageScope: CoroutineScope, voicemail: Boolean = false) {
     val deletion = history.delete(ids)
-    val message = if (count == 1) resources.getString(R.string.msg_call_deleted) else resources.getString(R.string.msg_calls_deleted, count)
+    val message = when {
+        voicemail -> resources.getString(R.string.msg_voicemail_deleted)
+        count == 1 -> resources.getString(R.string.msg_call_deleted)
+        else -> resources.getString(R.string.msg_calls_deleted, count)
+    }
     messageScope.launch {
         snackbars.currentSnackbarData?.dismiss()
         if (history.waiting.value !== deletion) return@launch
@@ -338,6 +358,7 @@ private fun HistoryList(
     onToggle: (Long) -> Unit,
     onOpen: (RecentRow) -> Unit,
     onDelete: (RecentRow) -> Unit,
+    onPlaybackFailed: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as DialerApplication
@@ -368,6 +389,38 @@ private fun HistoryList(
             map.also { NameCache.last = it }
         }
     }
+    // The voicemail whose player is open (one at a time, SPEC §17.3); another opened or this one closed: the playing stops
+    var expanded by rememberSaveable { mutableStateOf<Long?>(null) }
+    val playback = app.voicemailPlayback
+    val activity = LocalActivity.current
+    LaunchedEffect(expanded) { if (playback.state.value?.id != expanded) playback.stop() }
+    // While it plays – also with its row scrolled away – the screen stays on (a timeout would lock the phone and pause it, as AOSP's dialer avoids),
+    // and at the ear the volume keys set the call volume
+    val playing by playback.state.collectAsStateWithLifecycle()
+    val view = LocalView.current
+    val sounding = playing?.playing == true
+    val atEar = sounding && playing?.speaker == false
+    DisposableEffect(view, sounding) {
+        view.keepScreenOn = sounding
+        onDispose { view.keepScreenOn = false }
+    }
+    DisposableEffect(activity, atEar) {
+        if (atEar) activity?.volumeControlStream = AudioManager.STREAM_VOICE_CALL
+        onDispose { activity?.volumeControlStream = AudioManager.USE_DEFAULT_STREAM_TYPE }
+    }
+    // Its row gone (deleted, another filter) or the selection begun: it stops, as no player is left to pause it with
+    LaunchedEffect(days, selecting) {
+        val playing = playback.state.value?.id ?: return@LaunchedEffect
+        if (selecting || days.none { day -> day.rows.any { it.key == playing } }) {
+            playback.stop()
+            expanded = null
+        }
+    }
+    // Recents left (not recreated): it stops; the app left: it pauses
+    DisposableEffect(Unit) { onDispose { if (activity?.isChangingConfigurations != true) playback.stop() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (activity?.isChangingConfigurations != true) playback.pause() }
+    val resourcesForFailure = LocalResources.current
+    LaunchedEffect(playback) { playback.failures.collect { onPlaybackFailed(resourcesForFailure.getString(R.string.msg_voicemail_failed)) } }
     val listState = rememberLazyListState()
     // The rows' keys on the screen, as the user scrolls: their new missed calls count as shown
     LaunchedEffect(listState, days) {
@@ -407,7 +460,40 @@ private fun HistoryList(
                     enabled = !selecting,
                     onRemove = { onDelete(row) },
                 ) {
-                    HistoryRow(row, name.caller, name.kind, row.key in selected, selecting, shapes, onToggle, onOpen)
+                    val open = row.voicemail && expanded == row.key && !selecting
+                    val header: @Composable () -> Unit = {
+                        HistoryRow(
+                            row,
+                            name.caller,
+                            name.kind,
+                            row.key in selected,
+                            selecting,
+                            shapes,
+                            onToggle,
+                            // A voicemail opens its player in place; a call, its details
+                            onOpen = { opened -> if (opened.voicemail && opened.first.voicemailUri != null) expanded = opened.key.takeIf { expanded != it } else onOpen(opened) },
+                            expanded = open,
+                            onPlay = {
+                                expanded = row.key
+                                playback.toggle(row.first)
+                            },
+                            // A voicemail row's segment is its surface's, which its player shares
+                            ownSurface = row.voicemail,
+                        )
+                    }
+                    if (row.voicemail) {
+                        // A voicemail's player grows the row's own segment (SPEC §17.3), outside the row's tap: playing isn't stopped by a touch on it
+                        Surface(shape = shapes.shape, color = if (row.key in selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
+                            Column {
+                                header()
+                                AnimatedVisibility(visible = open) {
+                                    VoicemailPlayer(row.first, onDelete = { onDelete(row) }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp))
+                                }
+                            }
+                        }
+                    } else {
+                        header()
+                    }
                 }
             }
         }
@@ -429,16 +515,25 @@ private fun HistoryRow(
     shapes: ListItemShapes,
     onToggle: (Long) -> Unit,
     onOpen: (RecentRow) -> Unit,
+    expanded: Boolean = false,
+    onPlay: () -> Unit = {},
+    ownSurface: Boolean = false,
 ) {
     val calls = LocalCalls.current
     val first = row.first
     val name = if (row.count > 1) stringResource(R.string.label_name_with_count, caller.name, row.count) else caller.name
-    val line = listOfNotNull(kind, timeText(first.date)).joinToString(", ")
+    // A voicemail's length after its time (board 09: "Komórka, 14:06, 0:41")
+    val line = listOfNotNull(kind, timeText(first.date), if (row.voicemail) durationText(first.duration) else null).joinToString(", ")
     SegmentedListItem(
         onClick = { if (selecting) onToggle(row.key) else onOpen(row) },
         onLongClick = { onToggle(row.key) },
         shapes = shapes,
-        colors = if (selected) ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else settingsRowColors(),
+        colors = when {
+            // A voicemail's segment is the surface it shares with its player
+            ownSurface -> settingsRowColors().copy(containerColor = Color.Transparent, selectedContainerColor = Color.Transparent)
+            selected -> ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+            else -> settingsRowColors()
+        },
         leadingContent = { if (selected) SelectedMark(40.dp) else CallerAvatar(first.presentation, caller, 40.dp) },
         supportingContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -446,22 +541,34 @@ private fun HistoryRow(
                 Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp))
             }
         },
-        trailingContent = if (first.presentation == Presentation.ALLOWED && first.number.isNotBlank()) {
+        trailingContent = if (row.voicemail && first.voicemailUri != null) {
+            // A voicemail: Play at the end (board 09); with the player open only its dot stays
             {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (row.unseen) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                    if (row.news) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                    if (!expanded) {
+                        FilledTonalIconButton(onClick = onPlay, enabled = !selecting) {
+                            Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = stringResource(R.string.content_description_play))
+                        }
+                    }
+                }
+            }
+        } else if (first.presentation == Presentation.ALLOWED && first.number.isNotBlank()) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (row.news) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                     FilledTonalIconButton(onClick = { calls.call(first.number) }, enabled = !selecting) {
                         Icon(painterResource(R.drawable.ic_call), contentDescription = stringResource(R.string.content_description_call))
                     }
                 }
             }
-        } else if (row.unseen) {
+        } else if (row.news) {
             { Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) }
         } else {
             null
         },
     ) {
-        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (row.unseen) FontWeight.Medium else null)
+        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (row.news) FontWeight.Medium else null)
     }
 }
 
@@ -593,4 +700,29 @@ private fun CallLogAccessCard(modifier: Modifier = Modifier) {
             }
         },
     )
+}
+
+/**
+ * Over the Voicemail filter (SPEC §17.3): a full mailbox, a visual voicemail that couldn't be turned
+ * on (Try again asks its source to sync), or one being turned on.
+ */
+@Composable
+private fun VoicemailProblemCard(sources: List<VoicemailSource>, modifier: Modifier) {
+    val app = LocalContext.current.applicationContext as DialerApplication
+    val (problem, source) = VoicemailStatuses.problem(sources) ?: return
+    when (problem) {
+        VoicemailProblem.FULL -> ProblemCard(R.drawable.ic_voicemail, stringResource(R.string.title_voicemail_full), stringResource(R.string.msg_voicemail_full), modifier)
+        VoicemailProblem.FAILED -> ProblemCard(
+            R.drawable.ic_voicemail,
+            stringResource(R.string.title_vvm_failed),
+            stringResource(R.string.msg_vvm_failed),
+            modifier,
+            action = stringResource(R.string.button_try_again),
+            onAction = { app.voicemailStatus.retry(source) },
+        )
+        VoicemailProblem.ACTIVATING -> Row(modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            LoadingIndicator(Modifier.size(32.dp))
+            Text(stringResource(R.string.label_vvm_activating), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }

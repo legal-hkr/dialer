@@ -147,6 +147,7 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
         app.blocked.refresh()
         // And the calling accounts (a SIM added, a default chosen in the system)
         app.sims.refresh()
+        app.voicemailStatus.refresh()
         onPauseOrDispose {}
     }
 

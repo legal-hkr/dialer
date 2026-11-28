@@ -37,6 +37,12 @@ data class CallEntry(
     val unseen: Boolean = false,
     val missedReasons: List<MissedReason> = emptyList(),
     val blockReason: BlockReason? = null,
+    /** A voicemail's message in the system's voicemail storage (its address, to play, mark heard and delete). */
+    val voicemailUri: String? = null,
+    /** A voicemail's text, when the carrier gave one. */
+    val transcription: String? = null,
+    /** A voicemail not heard yet (SPEC §17.3: weight 500 and a dot). */
+    val unheard: Boolean = false,
 ) {
     /**
      * The key calls of one number share: the number's last nine digits (as the contacts are matched),
@@ -62,6 +68,12 @@ data class RecentRow(val key: Long, val calls: List<CallEntry>) {
     val kinds: List<CallKind> get() = calls.take(3).map { it.kind }
 
     val unseen: Boolean get() = calls.any { it.unseen }
+
+    /** A voicemail row (always one message: SPEC §17.3, its own player). */
+    val voicemail: Boolean get() = first.kind == CallKind.VOICEMAIL
+
+    /** A new missed call or a voicemail not heard yet: weight and a dot. */
+    val news: Boolean get() = unseen || calls.any { it.unheard }
 }
 
 /** A day of rows (SPEC §6.1) and its rows. */
@@ -118,7 +130,8 @@ object Recents {
             if (callDay != day) {
                 closeDay()
                 day = callDay
-            } else if (joined.isNotEmpty() && joined.first().numberKey != call.numberKey) {
+            } else if (joined.isNotEmpty() && (joined.first().numberKey != call.numberKey || joined.first().kind == CallKind.VOICEMAIL || call.kind == CallKind.VOICEMAIL)) {
+                // A voicemail is a row of its own (its player), never joined with calls or another voicemail
                 closeRow()
             }
             joined += call

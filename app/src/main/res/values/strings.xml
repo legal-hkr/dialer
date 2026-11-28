@@ -352,4 +352,18 @@
     <string name="desc_voicemail_settings_number">Voicemail number</string>
     <string name="title_voicemail_number">Voicemail number</string>
     <string name="label_not_set">Not set</string>
+    <string name="content_description_play">Play</string>
+    <string name="content_description_pause">Pause</string>
+    <string name="label_play_on_phone">Phone</string>
+    <string name="label_play_on_speaker">Speaker</string>
+    <string name="label_playback_time">%1$s / %2$s</string>
+    <string name="msg_voicemail_deleted">Voicemail deleted</string>
+    <string name="title_voicemail_full">Voicemail inbox is full</string>
+    <string name="msg_voicemail_full">Delete old messages to receive new ones.</string>
+    <string name="label_vvm_activating">Turning on visual voicemail…</string>
+    <string name="title_vvm_failed">Visual voicemail couldn’t be turned on</string>
+    <string name="msg_vvm_failed">Try again later or contact your carrier.</string>
+    <string name="button_try_again">Try again</string>
+    <string name="label_transcription">“%1$s”</string>
+    <string name="msg_voicemail_failed">Couldn’t play the voicemail.</string>
 </resources>

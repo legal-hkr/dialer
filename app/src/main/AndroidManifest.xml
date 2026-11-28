@@ -17,6 +17,10 @@
     <!-- Recents and the call details read the call history and delete from it, and mark missed calls as seen (stage 3); the dialer role grants both -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
+    <!-- Voicemail in Recents (stage 4c-2): the call log shows voicemails only to a holder of READ_VOICEMAIL; WRITE_VOICEMAIL marks them heard and deleted.
+         Protection "signature|privileged|role": the dialer role grants both (AOSP's roles.xml), which lint doesn't know -->
+    <uses-permission android:name="com.android.voicemail.permission.READ_VOICEMAIL" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="com.android.voicemail.permission.WRITE_VOICEMAIL" tools:ignore="ProtectedPermissions" />
     <!-- The ongoing call and the missed-call notifications; the dialer role grants it -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A ringing call opens the incoming screen over the lock screen and a dark screen (SPEC §12.1); the dialer role doesn't grant it (LOGIKA §6.7 point 6) -->

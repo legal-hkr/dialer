@@ -10,7 +10,9 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.CallLog.Calls
+import android.provider.VoicemailContract
 import android.telecom.TelecomManager
+import androidx.core.net.toUri
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +81,12 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
             }
         }
         context.contentResolver.registerContentObserver(Calls.CONTENT_URI, true, observer)
+        // Voicemails change in their own storage too (heard, deleted, a new one fetched by the carrier's app)
+        try {
+            context.contentResolver.registerContentObserver(VoicemailContract.Voicemails.CONTENT_URI, true, observer)
+        } catch (_: SecurityException) {
+            // No voicemail access: the call log's changes only
+        }
         awaitClose { context.contentResolver.unregisterContentObserver(observer) }
     }
 
@@ -117,6 +125,9 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
 
     fun hasAccess(): Boolean = context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
 
+    /** Voicemails in the call log (the dialer role grants it, SPEC §17.3). */
+    private fun hasVoicemailAccess(): Boolean = context.checkSelfPermission(READ_VOICEMAIL) == PackageManager.PERMISSION_GRANTED
+
     /** Back on screen, or after the permission dialog or the role: access may have changed meanwhile. */
     fun refreshAccess() {
         access.value = hasAccess()
@@ -126,9 +137,15 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
         val columns = arrayOf(
             Calls._ID, Calls.NUMBER, Calls.NUMBER_PRESENTATION, Calls.TYPE, Calls.DATE, Calls.DURATION,
             Calls.PHONE_ACCOUNT_ID, Calls.FEATURES, Calls.NEW, Calls.IS_READ, Calls.MISSED_REASON, Calls.BLOCK_REASON,
+            Calls.VOICEMAIL_URI, Calls.TRANSCRIPTION,
         )
         val calls = ArrayList<CallEntry>()
-        context.contentResolver.query(Calls.CONTENT_URI, columns, null, null, "${Calls.DATE} DESC")?.use { c ->
+        // Voicemails only through the call log's voicemail address, and only for a holder of READ_VOICEMAIL (else the query throws);
+        // without the deleted ones, which stay until their source has deleted them on the server (as AOSP's dialer reads)
+        val voicemails = hasVoicemailAccess()
+        val uri = if (voicemails) Calls.CONTENT_URI_WITH_VOICEMAIL else Calls.CONTENT_URI
+        val selection = if (voicemails) "${VoicemailContract.Voicemails.DELETED} = 0" else null
+        context.contentResolver.query(uri, columns, selection, null, "${Calls.DATE} DESC")?.use { c ->
             val id = c.getColumnIndexOrThrow(Calls._ID)
             val number = c.getColumnIndexOrThrow(Calls.NUMBER)
             val presentation = c.getColumnIndexOrThrow(Calls.NUMBER_PRESENTATION)
@@ -141,6 +158,8 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
             val read = c.getColumnIndexOrThrow(Calls.IS_READ)
             val missed = c.getColumnIndexOrThrow(Calls.MISSED_REASON)
             val block = c.getColumnIndexOrThrow(Calls.BLOCK_REASON)
+            val voicemail = c.getColumnIndexOrThrow(Calls.VOICEMAIL_URI)
+            val transcription = c.getColumnIndexOrThrow(Calls.TRANSCRIPTION)
             while (c.moveToNext()) {
                 val kind = kind(c.getInt(type)) ?: continue
                 val bits = c.getInt(features)
@@ -160,6 +179,9 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
                     unseen = kind == CallKind.MISSED && c.getInt(new) == 1 && (c.isNull(read) || c.getInt(read) == 0),
                     missedReasons = if (kind == CallKind.MISSED) missedReasons(c.getLong(missed)) else emptyList(),
                     blockReason = if (kind == CallKind.BLOCKED) blockReason(c.getInt(block)) else null,
+                    voicemailUri = if (kind == CallKind.VOICEMAIL) c.getString(voicemail)?.takeIf { it.isNotBlank() } else null,
+                    transcription = if (kind == CallKind.VOICEMAIL) c.getString(transcription)?.takeIf { it.isNotBlank() } else null,
+                    unheard = kind == CallKind.VOICEMAIL && (c.isNull(read) || c.getInt(read) == 0),
                 )
             }
         }
@@ -210,6 +232,7 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
     /** Deletes [ids] at once, without Undo (the whole history, after the user confirmed it). */
     fun deleteNow(ids: Collection<Long>) {
         commit()
+        if (ids.isEmpty()) return
         hidden.update { it + ids }
         scope.launch {
             try {
@@ -253,9 +276,15 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
     }
 
     private suspend fun remove(ids: Set<Long>) = withContext(Dispatchers.IO) {
-        // In chunks: SQLite takes a limited number of arguments
-        for (chunk in ids.chunked(CHUNK)) {
-            context.contentResolver.delete(Calls.CONTENT_URI, "${Calls._ID} IN (${chunk.joinToString(",") { "?" }})", chunk.map { it.toString() }.toTypedArray())
+        // Two passes: the plain address deletes the calls (it never reaches a voicemail); then the voicemail address, where only voicemails are
+        // left, marks them deleted for their source (which deletes them on the server and then the rows) – in one pass the provider would only
+        // mark the calls among them too, never deleting them
+        val addresses = listOfNotNull(Calls.CONTENT_URI, Calls.CONTENT_URI_WITH_VOICEMAIL.takeIf { hasVoicemailAccess() })
+        for (uri in addresses) {
+            // In chunks: SQLite takes a limited number of arguments
+            for (chunk in ids.chunked(CHUNK)) {
+                context.contentResolver.delete(uri, "${Calls._ID} IN (${chunk.joinToString(",") { "?" }})", chunk.map { it.toString() }.toTypedArray())
+            }
         }
     }
 
@@ -269,6 +298,19 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
     suspend fun unseenMissed(includeHidden: Boolean = false): List<CallEntry> {
         val gone = if (includeHidden) emptySet() else hidden.value
         return read().filter { it.unseen && it.id !in gone }
+    }
+
+    /** A voicemail was played (SPEC §17.3): heard, in the voicemail storage (the source tells the server). */
+    fun markHeard(entry: CallEntry) {
+        val uri = entry.voicemailUri ?: return
+        if (!entry.unheard) return
+        scope.launch(Dispatchers.IO) {
+            try {
+                context.contentResolver.update(uri.toUri(), ContentValues().apply { put(VoicemailContract.Voicemails.IS_READ, 1) }, null, null)
+            } catch (_: RuntimeException) {
+                // No write access: it stays unheard
+            }
+        }
     }
 
     /** The missed calls [ids] were seen (SPEC §6.3), in the background: see [markSeenNow]. */
@@ -310,6 +352,9 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
         /** How long deleted calls stay out of sight at most, waiting for the next read. */
         const val GONE_MS = 3_000L
         const val CHUNK = 500
+
+        /** `com.android.voicemail.permission.READ_VOICEMAIL` (no constant in Manifest.permission). */
+        const val READ_VOICEMAIL = "com.android.voicemail.permission.READ_VOICEMAIL"
 
         fun kind(type: Int): CallKind? = when (type) {
             Calls.INCOMING_TYPE -> CallKind.INCOMING

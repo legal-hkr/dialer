@@ -345,4 +345,18 @@
     <string name="desc_voicemail_settings_number">Numer poczty</string>
     <string name="title_voicemail_number">Numer poczty głosowej</string>
     <string name="label_not_set">Nie ustawiono</string>
+    <string name="content_description_play">Odtwórz</string>
+    <string name="content_description_pause">Wstrzymaj</string>
+    <string name="label_play_on_phone">Telefon</string>
+    <string name="label_play_on_speaker">Głośnik</string>
+    <string name="label_playback_time">%1$s / %2$s</string>
+    <string name="msg_voicemail_deleted">Usunięto wiadomość głosową</string>
+    <string name="title_voicemail_full">Skrzynka poczty głosowej jest pełna</string>
+    <string name="msg_voicemail_full">Aby odbierać nowe wiadomości, usuń stare.</string>
+    <string name="label_vvm_activating">Włączanie poczty wizualnej…</string>
+    <string name="title_vvm_failed">Nie udało się włączyć poczty wizualnej</string>
+    <string name="msg_vvm_failed">Spróbuj ponownie później albo skontaktuj się z operatorem.</string>
+    <string name="button_try_again">Spróbuj ponownie</string>
+    <string name="label_transcription">„%1$s”</string>
+    <string name="msg_voicemail_failed">Nie udało się odtworzyć wiadomości głosowej.</string>
 </resources>

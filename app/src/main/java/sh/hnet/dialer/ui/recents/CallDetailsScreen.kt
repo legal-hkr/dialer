@@ -83,6 +83,7 @@ import sh.hnet.dialer.calls.Callers
 import sh.hnet.dialer.data.BookState
 import sh.hnet.dialer.data.HistoryState
 import sh.hnet.dialer.model.CallEntry
+import sh.hnet.dialer.model.CallKind
 import sh.hnet.dialer.model.ContactRow
 import sh.hnet.dialer.model.PhoneBook
 import sh.hnet.dialer.model.Presentation
@@ -191,7 +192,8 @@ fun CallDetailsScreen(
                         DeleteGroup(
                             block = targets?.label(),
                             onBlock = { targets?.toggle(app.blocked, resources, snackbars, messageScope) },
-                            onDelete = { onDeleted(calls.map { it.id }) },
+                            // The number's calls; its voicemails are deleted in Recents' player, one by one
+                            onDelete = calls.filter { it.kind != CallKind.VOICEMAIL }.map { it.id }.takeIf { it.isNotEmpty() }?.let { ids -> { onDeleted(ids) } },
                         )
                     }
                 }
@@ -202,7 +204,7 @@ fun CallDetailsScreen(
 
 /** Block or Unblock ([block]: the row's label, null: none), then Delete from history in the error color (SPEC §6.6). */
 @Composable
-private fun DeleteGroup(block: String?, onBlock: () -> Unit, onDelete: () -> Unit) {
+private fun DeleteGroup(block: String?, onBlock: () -> Unit, onDelete: (() -> Unit)?) {
     SettingsGroup {
         if (block != null) {
             row { shapes ->
@@ -216,14 +218,16 @@ private fun DeleteGroup(block: String?, onBlock: () -> Unit, onDelete: () -> Uni
                 }
             }
         }
-        row { shapes ->
-            SegmentedListItem(
-                onClick = onDelete,
-                shapes = shapes,
-                colors = settingsRowColors(),
-                leadingContent = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            ) {
-                Text(stringResource(R.string.button_delete_from_history), color = MaterialTheme.colorScheme.error)
+        onDelete?.let { delete ->
+            row { shapes ->
+                SegmentedListItem(
+                    onClick = delete,
+                    shapes = shapes,
+                    colors = settingsRowColors(),
+                    leadingContent = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                ) {
+                    Text(stringResource(R.string.button_delete_from_history), color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }

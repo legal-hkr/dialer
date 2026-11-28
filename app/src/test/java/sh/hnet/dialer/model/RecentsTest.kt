@@ -156,4 +156,25 @@ class RecentsTest {
         assertEquals(false, Recents.hasVoicemail(listOf(call("601234567", CallKind.MISSED, at(1, 10)))))
         assertEquals(true, Recents.hasVoicemail(listOf(call("601234567", CallKind.VOICEMAIL, at(1, 10)))))
     }
+
+    @Test
+    fun aVoicemailIsAlwaysARowOfItsOwn() {
+        val calls = listOf(
+            call("601234567", CallKind.MISSED, at(1, 10, 5)),
+            call("601234567", CallKind.VOICEMAIL, at(1, 10, 4)),
+            call("601234567", CallKind.VOICEMAIL, at(1, 10, 3)),
+            call("601234567", CallKind.MISSED, at(1, 10, 2)),
+        )
+        val rows = Recents.days(calls, RecentsFilter.ALL, zone).single().rows
+        assertEquals(listOf(1, 1, 1, 1), rows.map { it.count })
+        assertEquals(listOf(false, true, true, false), rows.map { it.voicemail })
+    }
+
+    @Test
+    fun anUnheardVoicemailIsNewsButNotAnUnseenMissedCall() {
+        val unheard = CallEntry(99, "601234567", Presentation.ALLOWED, CallKind.VOICEMAIL, at(1, 9), unheard = true)
+        val row = Recents.days(listOf(unheard), RecentsFilter.ALL, zone).single().rows.single()
+        assertEquals(true, row.news)
+        assertEquals(false, row.unseen)
+    }
 }

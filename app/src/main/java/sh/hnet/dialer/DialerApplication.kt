@@ -16,11 +16,13 @@ import sh.hnet.dialer.data.CallHistory
 import sh.hnet.dialer.data.ContactBook
 import sh.hnet.dialer.data.ContactSource
 import sh.hnet.dialer.data.SimMemory
+import sh.hnet.dialer.data.VoicemailStatusSource
 import sh.hnet.dialer.model.NumberInput
 import sh.hnet.dialer.model.PhoneNumbers
 import sh.hnet.dialer.model.RecentsFilter
 import sh.hnet.dialer.notify.CallNotifications
 import sh.hnet.dialer.phone.SimAccounts
+import sh.hnet.dialer.phone.VoicemailPlayback
 
 class DialerApplication : Application() {
     /** Work that outlives a screen; lives as long as the process. */
@@ -45,6 +47,12 @@ class DialerApplication : Application() {
     /** The calling accounts (LOGIKA §3) and the SIM remembered per contact (§5). */
     val sims: SimAccounts by lazy { SimAccounts(this, appScope) }
     val simMemory: SimMemory by lazy { SimMemory(this, appScope) }
+
+    /** The app's one voicemail player, on the main thread (SPEC §17.3). */
+    val voicemailPlayback: VoicemailPlayback by lazy { VoicemailPlayback(this, history, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
+
+    /** The visual voicemail sources' states (SPEC §17.3). */
+    val voicemailStatus: VoicemailStatusSource by lazy { VoicemailStatusSource(this, appScope) }
 
     /** The system's blocked numbers (LOGIKA §10). */
     val blocked: BlockedNumbers by lazy { BlockedNumbers(this, appScope) }
