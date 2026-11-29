@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import sh.hnet.dialer.backup.BackupManager
 import sh.hnet.dialer.calls.CallStore
 import sh.hnet.dialer.calls.Calling
 import sh.hnet.dialer.calls.NoScreenWatch
@@ -70,6 +71,9 @@ class DialerApplication : Application() {
 
     /** The system's blocked numbers (LOGIKA §10). */
     val blocked: BlockedNumbers by lazy { BlockedNumbers(this, appScope) }
+
+    /** Backup and restore (LOGIKA §21); the date of the last backup kept beside the settings, not in them. */
+    val backup: BackupManager by lazy { BackupManager(this, getSharedPreferences("backup", MODE_PRIVATE)) }
 
     /** Recents' filter: remembered while the app runs, All after a restart (SPEC §6.1). */
     val recentsFilter = MutableStateFlow(RecentsFilter.ALL)

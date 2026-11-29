@@ -89,6 +89,16 @@ class Preferences(private val context: Context) {
         return index
     }
 
+    /** A backup restored (LOGIKA §21.3): the settings and the blocking rules become the backup's, in one write. */
+    suspend fun replace(list: ListSettings, rules: BlockingRules) = context.settings.edit {
+        it[SORT_BY_LAST] = list.sortByLast
+        it[LAST_FIRST] = list.lastFirst
+        it[AVATAR_COLORS] = list.avatarColors
+        it[RULE_HIDDEN] = rules.hidden.name
+        it[RULE_UNKNOWN] = rules.unknown.name
+        it[RULE_NUMBERS] = BlockingRules.encode(rules.numbers)
+    }
+
     /** Restore defaults (Settings › Reset): every setting back to its default; the destination used last is a memory and stays. */
     suspend fun restoreDefaults() = context.settings.edit { prefs ->
         val last = prefs[lastDestinationKey]

@@ -413,4 +413,38 @@
     <string name="content_description_back_to_voice">Back to voice</string>
     <string name="hint_rtt">Type a message</string>
     <string name="msg_rtt_unavailable">RTT isn’t available on this call.</string>
+
+    <!-- Backup and restore (stage 7, SPEC §21.5 and §20, LOGIKA §21; the family's as Contacts and Camera have them) -->
+    <string name="title_backup">Backup</string>
+    <string name="desc_backup_row">Settings in one file</string>
+    <string name="desc_backup_contents">The backup includes settings, blocking rules and blocked numbers.</string>
+    <string name="desc_backup_no_history">The backup doesn’t include the call history.</string>
+    <string name="label_create_backup">Create backup</string>
+    <string name="label_last_backup">Last backup: %s</string>
+    <string name="label_no_backup">No backup yet</string>
+    <string name="label_saving_backup">Saving…</string>
+    <string name="label_restore_backup">Restore from backup</string>
+    <string name="desc_restore_backup">Choose a JSON file</string>
+    <string name="msg_backup_saved"><![CDATA[Backup saved as <b>%s</b>]]></string>
+    <string name="error_backup_write"><![CDATA[Dialer couldn’t write <b>%s</b>.]]></string>
+    <string name="error_backup_not_ours"><![CDATA[<b>%s</b> isn’t a Dialer backup.]]></string>
+    <string name="error_backup_newer">This backup was made by a newer version of Dialer. Update the app to restore it.</string>
+    <string name="error_backup_unreadable"><![CDATA[Dialer couldn’t read <b>%s</b>.]]></string>
+    <string name="title_restore_confirm">Restore this backup?</string>
+    <string name="msg_restore_from"><![CDATA[<b>%1$s</b> – made on %2$s with version %3$s.]]></string>
+    <string name="msg_restore_summary">The current settings and blocking rules will be replaced. The backup’s blocked numbers will be added to the list.</string>
+    <string name="msg_restored">Settings restored</string>
+    <string name="error_restore_blocked">Settings restored without the blocked numbers. Dialer needs to be the default phone app.</string>
+    <string name="error_restore_failed">Dialer couldn’t restore the backup. Nothing was changed.</string>
+    <string name="error_restore_blocked_some">Settings restored. Some blocked numbers couldn’t be added.</string>
+    <string name="msg_restore_summary_settings">The current settings and blocking rules will be replaced.</string>
+    <string name="msg_backup_saved_without_blocked"><![CDATA[Backup saved as <b>%s</b>, without the blocked numbers]]></string>
+    <string name="msg_copied">Copied</string>
+    <string name="label_step">Step %1$d of %2$d</string>
+    <string name="msg_wizard_backup">The backup includes settings, blocking rules and blocked numbers. It doesn’t include the call history.</string>
+    <string name="title_start_fresh">Start fresh</string>
+    <string name="desc_start_fresh">Default settings.</string>
+    <string name="title_restore_backup">Restore from a backup</string>
+    <string name="desc_restore_backup_wizard">Choose a JSON file saved in Settings.</string>
+    <string name="button_start">Start</string>
 </resources>

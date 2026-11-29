@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -103,6 +104,7 @@ import sh.hnet.dialer.ui.recents.deleteWithUndo
 import sh.hnet.dialer.ui.settings.AboutScreen
 import sh.hnet.dialer.ui.settings.AppLicenseScreen
 import sh.hnet.dialer.ui.settings.AppearanceScreen
+import sh.hnet.dialer.ui.settings.BackupScreen
 import sh.hnet.dialer.ui.settings.CallsSettingsScreen
 import sh.hnet.dialer.ui.settings.LanguageScreen
 import sh.hnet.dialer.ui.settings.LicensesScreen
@@ -258,14 +260,21 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (activity?.isChangingConfigurations != true) app.history.commit() }
 
     if (wizard) {
-        WizardScreen(onDone = {
-            Access.markWizardDone(app)
-            scope.launch {
-                // The first destination ever (SPEC §3.2): chosen now, with the role the wizard may have just brought, before the app shows
-                if (request == null && app.preferences.lastDestination.first() == null) tab = if (Access.isDefaultDialer(app)) Tab.RECENTS else Tab.CONTACTS
-                wizard = false
+        Box(Modifier.fillMaxSize()) {
+            WizardScreen(snackbars, scope, onDone = {
+                Access.markWizardDone(app)
+                scope.launch {
+                    // The first destination ever (SPEC §3.2): chosen now, with the role the wizard may have just brought, before the app shows
+                    if (request == null && app.preferences.lastDestination.first() == null) tab = if (Access.isDefaultDialer(app)) Tab.RECENTS else Tab.CONTACTS
+                    wizard = false
+                }
+            })
+            // The restore's messages over the wizard: above its page's button, never over it (the family's decision of 28 Nov 2026: 88 dp –
+            // the button's 56 dp, 16 dp under it and as much between it and the snackbar)
+            SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp)) { data ->
+                Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
             }
-        })
+        }
         return
     }
 
@@ -391,10 +400,12 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                 onOpenBlocking = { open(Screen.SettingsBlocking) },
                                 onOpenVoicemail = { open(Screen.SettingsVoicemail) },
                                 onOpenLanguage = { open(Screen.SettingsLanguage) },
+                                onOpenBackup = { open(Screen.SettingsBackup) },
                                 onOpenReset = { open(Screen.SettingsReset) },
                                 onOpenAbout = { open(Screen.SettingsAbout) },
                             )
                         }
+                        entry<Screen.SettingsBackup> { BackupScreen(onBack = backFrom(Screen.SettingsBackup), snackbars = snackbars, messageScope = scope) }
                         entry<Screen.SettingsAbout> {
                             AboutScreen(
                                 onBack = backFrom(Screen.SettingsAbout),

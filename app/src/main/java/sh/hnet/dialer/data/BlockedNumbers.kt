@@ -111,6 +111,9 @@ class BlockedNumbers(private val context: Context, scope: CoroutineScope) {
         }
     }
 
+    /** The numbers on the list as they were entered, for a backup (LOGIKA §21.1); null when the list can't be read (not the default phone app). */
+    suspend fun numbers(): List<String>? = withContext(Dispatchers.IO) { (read() as? BlockedState.Ready)?.entries?.map { it.number } }
+
     /** Whether [number] is an emergency number: the system never blocks those, so neither does this app offer to. */
     fun isEmergency(number: String): Boolean = try {
         context.getSystemService(TelephonyManager::class.java)?.isEmergencyNumber(number) == true
