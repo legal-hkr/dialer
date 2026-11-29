@@ -389,6 +389,8 @@ class CallStore(private val app: DialerApplication) {
         return CallModel(
             id = id,
             voicemail = id in voicemailCalls,
+            // Telecom marks a call a screening service silenced with this extra (its Call.setSilentRingingRequested)
+            silencedByRule = details.extras?.getBoolean(Call.EXTRA_SILENT_RINGING_REQUESTED) == true,
             canRespondViaText = details.can(Call.Details.CAPABILITY_RESPOND_VIA_TEXT),
             quickResponses = call.cannedTextResponses,
             phase = phase,

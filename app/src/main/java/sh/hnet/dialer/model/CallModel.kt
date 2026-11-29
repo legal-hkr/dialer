@@ -84,6 +84,8 @@ data class CallModel(
     val quickResponses: List<String>? = null,
     /** A call to voicemail (placed as `voicemail:`; Telephony gives it the voicemail number once it goes out). */
     val voicemail: Boolean = false,
+    /** Dialer's rules silenced it (LOGIKA §19.5): it rings without sound, only in the shade, never popping up. */
+    val silencedByRule: Boolean = false,
 ) {
     val live: Boolean get() = phase != CallPhase.DISCONNECTED
 

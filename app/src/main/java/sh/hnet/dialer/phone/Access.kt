@@ -63,6 +63,18 @@ object Access {
         return roles.createRequestRoleIntent(RoleManager.ROLE_DIALER)
     }
 
+    /**
+     * Whether Dialer holds the caller ID and spam role (LOGIKA §19.3, D9): Telecom asks only one app
+     * about incoming calls, this role's holder when another app has it, so the rules need it then.
+     */
+    fun isScreeningApp(context: Context): Boolean = context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
+
+    /** The system's dialog for the caller ID and spam role; null when the role doesn't exist here. */
+    fun screeningRequest(context: Context): Intent? {
+        val roles = context.getSystemService(RoleManager::class.java) ?: return null
+        return if (roles.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) roles.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING) else null
+    }
+
     /** The role refused; [noDialog] when the answer came without the system's dialog showing. */
     fun markRoleRefused(context: Context, noDialog: Boolean) = context.firstRun().edit {
         putBoolean(ROLE_REFUSED, true)

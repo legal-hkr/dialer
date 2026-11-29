@@ -40,6 +40,9 @@ sealed interface Screen : NavKey {
     /** Settings › Blocking (SPEC §18.1) and its list of blocked numbers (§18.2). */
     @Serializable data object SettingsBlocking : Screen
     @Serializable data object BlockedNumbers : Screen
+
+    /** Settings › Blocking › Prefixes and countries (SPEC §18.3). */
+    @Serializable data object BlockingPrefixes : Screen
     @Serializable data object Settings : Screen
     @Serializable data object SettingsAbout : Screen
     @Serializable data object SettingsLicenses : Screen

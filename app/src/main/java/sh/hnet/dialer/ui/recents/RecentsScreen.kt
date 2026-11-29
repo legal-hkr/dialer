@@ -103,6 +103,8 @@ import sh.hnet.dialer.calls.Callers
 import sh.hnet.dialer.data.BookState
 import sh.hnet.dialer.data.CallHistory
 import sh.hnet.dialer.data.HistoryState
+import sh.hnet.dialer.model.CallKind
+import sh.hnet.dialer.model.MissedReason
 import sh.hnet.dialer.model.PhoneBook
 import sh.hnet.dialer.model.PhoneNumbers
 import sh.hnet.dialer.model.Presentation
@@ -522,8 +524,9 @@ private fun HistoryRow(
     val calls = LocalCalls.current
     val first = row.first
     val name = if (row.count > 1) stringResource(R.string.label_name_with_count, caller.name, row.count) else caller.name
-    // A voicemail's length after its time (board 09: "Komórka, 14:06, 0:41")
-    val line = listOfNotNull(kind, timeText(first.date), if (row.voicemail) durationText(first.duration) else null).joinToString(", ")
+    // A voicemail's length after its time (board 09: "Komórka, 14:06, 0:41"); a call Dialer's rules silenced says so (SPEC §18.4: "Komórka, 07:58, wyciszone")
+    val silenced = first.kind == CallKind.MISSED && MissedReason.SILENCED_BY_RULE in first.missedReasons
+    val line = listOfNotNull(kind, timeText(first.date), if (row.voicemail) durationText(first.duration) else null, if (silenced) stringResource(R.string.label_silenced) else null).joinToString(", ")
     SegmentedListItem(
         onClick = { if (selecting) onToggle(row.key) else onOpen(row) },
         onLongClick = { onToggle(row.key) },

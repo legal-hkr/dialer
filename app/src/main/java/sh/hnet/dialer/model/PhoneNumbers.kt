@@ -4,6 +4,7 @@ import com.google.i18n.phonenumbers.NumberParseException
 import com.google.i18n.phonenumbers.PhoneNumberUtil
 import com.google.i18n.phonenumbers.PhoneNumberUtil.PhoneNumberType
 import com.google.i18n.phonenumbers.geocoding.PhoneNumberOfflineGeocoder
+import java.text.Collator
 import java.util.Locale
 
 /** Formatting and describing numbers offline with libphonenumber (SPEC §5.2, §5.5); no Android, so tested on the JVM. */
@@ -107,6 +108,52 @@ object PhoneNumbers {
         if (!util.isValidNumber(parsed)) return null
         return geocoder.getDescriptionForNumber(parsed, locale, UNKNOWN_REGION).takeIf { it.isNotBlank() }
     }
+
+    /**
+     * [number] in E.164 ("+48221234567"), read where the app reads it ([regionOf]); null when it can't
+     * be parsed. Not checked for validity: a prefix rule matches any number that starts the same.
+     */
+    fun international(number: String, region: String): String? = try {
+        util.format(util.parse(number, regionOf(number, region).uppercase(Locale.ROOT)), PhoneNumberUtil.PhoneNumberFormat.E164)
+    } catch (_: NumberParseException) {
+        null
+    }
+
+    /**
+     * [number]'s country ("GB"): of a valid number its own (+1 and +44 are shared), else the only
+     * country of its calling code; null when it can't be told.
+     */
+    fun countryOf(number: String, region: String): String? {
+        val parsed = try {
+            util.parse(number, regionOf(number, region).uppercase(Locale.ROOT))
+        } catch (_: NumberParseException) {
+            return null
+        }
+        util.getRegionCodeForNumber(parsed)?.takeIf { it != UNKNOWN_REGION && it != NON_GEOGRAPHIC }?.let { return it }
+        return util.getRegionCodesForCountryCode(parsed.countryCode).singleOrNull()?.takeIf { it != NON_GEOGRAPHIC }
+    }
+
+    /** A country of a list: its region code ("PL"), calling code (48), name in the app's language and flag (Contacts' `PhoneFormat.Country`, kept in step). */
+    data class Country(val region: String, val code: Int, val name: String, val flag: String)
+
+    /** Every country with a calling code, by name in [locale]'s order; worked out once per language (245 names and a sort). */
+    fun countries(locale: Locale): List<Country> = synchronized(listed) {
+        listed.getOrPut(locale) {
+            val collator = Collator.getInstance(locale)
+            util.supportedRegions.map { country(it, locale) }.sortedWith(compareBy(collator) { it.name })
+        }
+    }
+
+    private val listed = HashMap<Locale, List<Country>>()
+
+    fun country(region: String, locale: Locale): Country =
+        Country(region, util.getCountryCodeForRegion(region), Locale.Builder().setRegion(region).build().getDisplayCountry(locale).ifEmpty { region }, flag(region))
+
+    /** The flag as the system draws it: the two regional indicator symbols of the region code. */
+    fun flag(region: String): String = region.uppercase(Locale.ROOT).map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
+
+    /** libphonenumber's region of calling codes no country has (+800, +882). */
+    private const val NON_GEOGRAPHIC = "001"
 
     /** libphonenumber's "unknown region": every number is foreign to it, so the geocoder names the number's country. */
     private const val UNKNOWN_REGION = "ZZ"

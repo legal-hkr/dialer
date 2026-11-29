@@ -81,11 +81,11 @@ import sh.hnet.dialer.ui.welcome.rememberAccess
 import sh.hnet.dialer.ui.welcome.rememberRoleAsk
 
 /**
- * Settings › Blocking (SPEC §18.1 without its rules, which come with stage 5): the row to the
- * system's blocked numbers with their count. Without the role the page is only the card asking for it.
+ * Settings › Blocking (SPEC §18.1, board 10): the row to the system's blocked numbers with their
+ * count, then Dialer's own rules ([RulesSection]). Without the role the page is only the card asking for it.
  */
 @Composable
-fun BlockingScreen(onBack: () -> Unit, onOpenList: () -> Unit) {
+fun BlockingScreen(onBack: () -> Unit, onOpenList: () -> Unit, onOpenPrefixes: () -> Unit) {
     val app = LocalContext.current.applicationContext as DialerApplication
     val access = rememberAccess()
     val askRole = rememberRoleAsk(access)
@@ -101,6 +101,7 @@ fun BlockingScreen(onBack: () -> Unit, onOpenList: () -> Unit) {
                     SettingsNavigationRow(shapes, R.drawable.ic_block, stringResource(R.string.title_blocked_numbers), (list as? BlockedState.Ready)?.let { stringResource(R.string.label_blocked_count, it.entries.size) }, onClick = onOpenList)
                 }
             }
+            RulesSection(onOpenPrefixes)
         }
     }
 }

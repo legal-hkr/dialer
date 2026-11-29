@@ -73,8 +73,8 @@ class DialerInCallService : InCallService() {
                         waitingTones = null, canMute = true, canHold = false, supportsHold = false, wifi = false, hd = false, emergency = false, forwarded = false, forwardedFrom = null,
                         canMerge = false, canSeparate = false, canHangUpParticipant = false, canAddParticipant = false, canManage = false, merging = false, simChoices = null, canRespondViaText = false, quickResponses = null,
                     )
-                    // A ringing call pops up only while its screen isn't in front
-                    val headsUp = it.phase == CallPhase.RINGING && !shown
+                    // A ringing call pops up only while its screen isn't in front, and never one the rules silenced (LOGIKA §19.5)
+                    val headsUp = it.phase == CallPhase.RINGING && !shown && !it.silencedByRule
                     val caller = if (it.conference) {
                         Caller(conferenceName(this@DialerInCallService, snapshot.live.count { child -> child.parentId == it.id }), null, null, null)
                     } else {
@@ -204,7 +204,8 @@ class DialerInCallService : InCallService() {
         // notification's full-screen intent (locked, screen off) or pops up over what the user is doing (SPEC §12.2) – unless
         // the notification can't, which must never leave a ringing call with nothing to answer it on
         // Not for a conference's participant or the conference itself: those come and go while the screen is the user's to open
-        if (model.live && !model.participant && !model.conference && (model.phase != CallPhase.RINGING || ringingNeedsScreen())) openScreen()
+        // A call the rules silenced only sits in the shade (LOGIKA §19.5)
+        if (model.live && !model.participant && !model.conference && (model.phase != CallPhase.RINGING || (!model.silencedByRule && ringingNeedsScreen()))) openScreen()
     }
 
     /**

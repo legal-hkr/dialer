@@ -222,7 +222,8 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                 SharedTransitionLayout(Modifier.fillMaxSize().widthIn(max = 600.dp).statusBarsPadding().navigationBarsPadding()) {
                     AnimatedContent(keypad && keypadFits, transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) }, label = "in-call keypad") { open ->
                         val morph = Morph(this@SharedTransitionLayout, this@AnimatedContent)
-                        val silenced = call.id in snapshot.silenced
+                        // Silenced by a volume key, or by Dialer's rules from the start: the screen doesn't move
+                        val silenced = call.id in snapshot.silenced || call.silencedByRule
                         when {
                             open -> InCallKeypad(layout, caller, snapshot.audio, sentTones[call.id].orEmpty(), onSent = { sentTones[call.id] = sentTones[call.id].orEmpty() + it }, onHide = { keypad = false }, store = store, morph = morph)
                             layout.layout == Layout.INCOMING -> IncomingScreen(

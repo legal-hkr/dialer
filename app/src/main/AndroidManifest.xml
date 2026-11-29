@@ -125,6 +125,16 @@
             </intent-filter>
         </service>
 
+        <!-- Dialer's own blocking rules (stage 5, LOGIKA §19): Telecom asks it about incoming calls while this app is the default phone app or holds the caller ID and spam role -->
+        <service
+            android:name=".calls.RulesScreeningService"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+
         <!-- Telecom hands missed calls to the default phone app (stage 3b, LOGIKA §6.7 point 10); sent from the system, so a system permission keeps other apps from sending it -->
         <receiver
             android:name=".notify.MissedCallsReceiver"

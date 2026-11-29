@@ -52,7 +52,7 @@ object ContactsAccess {
  * once access is given; calling works without it.
  */
 @Composable
-fun ContactsAccessCard(modifier: Modifier = Modifier) {
+fun ContactsAccessCard(modifier: Modifier = Modifier, text: String = stringResource(R.string.msg_no_contacts_access)) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val book = (context.applicationContext as DialerApplication).contactBook
@@ -65,7 +65,7 @@ fun ContactsAccessCard(modifier: Modifier = Modifier) {
     ProblemCard(
         icon = R.drawable.ic_contacts,
         title = stringResource(R.string.title_no_contacts_access),
-        text = stringResource(R.string.msg_no_contacts_access),
+        text = text,
         modifier = modifier,
         action = stringResource(if (mayAsk) R.string.button_allow else R.string.button_open_app_settings),
         onAction = {

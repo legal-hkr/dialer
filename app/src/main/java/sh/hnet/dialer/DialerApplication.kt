@@ -7,6 +7,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import sh.hnet.dialer.calls.CallStore
 import sh.hnet.dialer.calls.Calling
@@ -17,6 +20,7 @@ import sh.hnet.dialer.data.ContactBook
 import sh.hnet.dialer.data.ContactSource
 import sh.hnet.dialer.data.SimMemory
 import sh.hnet.dialer.data.VoicemailStatusSource
+import sh.hnet.dialer.model.BlockingRules
 import sh.hnet.dialer.model.NumberInput
 import sh.hnet.dialer.model.PhoneNumbers
 import sh.hnet.dialer.model.RecentsFilter
@@ -31,6 +35,12 @@ class DialerApplication : Application() {
     val preferences: Preferences by lazy { Preferences(this) }
 
     val contactSource: ContactSource by lazy { ContactSource(this) }
+
+    /**
+     * The blocking rules as last read, kept for the process (LOGIKA §19): the screening service answers
+     * Telecom at once from them, since a late answer may reach another call's filter. Null until read.
+     */
+    val blockingRules: StateFlow<BlockingRules?> by lazy { preferences.blockingRulesKept.stateIn(appScope, SharingStarted.Eagerly, null) }
 
     /** The contacts for every destination, read once (LOGIKA §7). */
     val contactBook: ContactBook by lazy { ContactBook(contactSource, preferences, appScope) }

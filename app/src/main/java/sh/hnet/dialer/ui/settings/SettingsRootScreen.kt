@@ -13,13 +13,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import sh.hnet.dialer.BuildConfig
-import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
-import sh.hnet.dialer.data.BlockedState
 import sh.hnet.dialer.phone.Access
 import sh.hnet.dialer.phone.SystemDialer
+import sh.hnet.dialer.ui.blocking.rulesSummary
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.components.SettingsGroup
 import sh.hnet.dialer.ui.components.SettingsGroupHeader
@@ -39,8 +37,6 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenCalls: () -> Unit, onOpenAppear
     val version = BuildConfig.VERSION_NAME.removePrefix("v")
     val language = appLanguages.firstOrNull { it.tag == currentLanguageTag(context) } ?: appLanguages.first()
     val calls = LocalCalls.current
-    // The count only once the list is read (nothing without the role)
-    val blockedCount = ((context.applicationContext as DialerApplication).blocked.state.collectAsStateWithLifecycle().value as? BlockedState.Ready)?.entries?.size
     // Read again whenever Settings comes back (the user may have just enabled it)
     var systemDialerOff by remember { mutableStateOf(false) }
     // Read at once, so the row doesn't grow its second line a frame later; again on every return
@@ -58,9 +54,9 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenCalls: () -> Unit, onOpenAppear
             row { shapes ->
                 SettingsNavigationRow(shapes, R.drawable.ic_palette, stringResource(R.string.title_display), stringResource(R.string.desc_display), onClick = onOpenAppearance)
             }
-            // Blocking (SPEC §21.1): the blocked numbers' count until the rules of stage 5 give it a summary
+            // Blocking (SPEC §21.1): the first rule that is on, else "No rules"
             row { shapes ->
-                SettingsNavigationRow(shapes, R.drawable.ic_block, stringResource(R.string.title_blocking), blockedCount?.let { stringResource(R.string.label_blocked_count, it) }, onClick = onOpenBlocking)
+                SettingsNavigationRow(shapes, R.drawable.ic_block, stringResource(R.string.title_blocking), rulesSummary(), onClick = onOpenBlocking)
             }
             // Voicemail (SPEC §21.1): the number only, until the app has its own visual voicemail client
             row { shapes ->

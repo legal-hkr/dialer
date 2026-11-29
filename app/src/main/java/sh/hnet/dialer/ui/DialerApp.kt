@@ -83,6 +83,7 @@ import sh.hnet.dialer.model.RecentsFilter
 import sh.hnet.dialer.phone.Access
 import sh.hnet.dialer.ui.blocking.BlockedNumbersScreen
 import sh.hnet.dialer.ui.blocking.BlockingScreen
+import sh.hnet.dialer.ui.blocking.PrefixesScreen
 import sh.hnet.dialer.ui.calls.CallHost
 import sh.hnet.dialer.ui.calls.CallViewModel
 import sh.hnet.dialer.ui.calls.LocalCalls
@@ -379,8 +380,9 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                         entry<Screen.SettingsCalls> { CallsSettingsScreen(onBack = backFrom(Screen.SettingsCalls), onOpenSimForPeople = { open(Screen.SimForPeople) }, snackbars = snackbars, messageScope = scope) }
                         entry<Screen.SimForPeople> { SimForPeopleScreen(onBack = backFrom(Screen.SimForPeople), snackbars = snackbars, messageScope = scope) }
                         entry<Screen.SettingsVoicemail> { VoicemailSettingsScreen(onBack = backFrom(Screen.SettingsVoicemail), snackbars = snackbars, messageScope = scope) }
-                        entry<Screen.SettingsBlocking> { BlockingScreen(onBack = backFrom(Screen.SettingsBlocking), onOpenList = { open(Screen.BlockedNumbers) }) }
+                        entry<Screen.SettingsBlocking> { BlockingScreen(onBack = backFrom(Screen.SettingsBlocking), onOpenList = { open(Screen.BlockedNumbers) }, onOpenPrefixes = { open(Screen.BlockingPrefixes) }) }
                         entry<Screen.BlockedNumbers> { BlockedNumbersScreen(onBack = backFrom(Screen.BlockedNumbers), snackbars = snackbars, messageScope = scope) }
+                        entry<Screen.BlockingPrefixes> { PrefixesScreen(onBack = backFrom(Screen.BlockingPrefixes), snackbars = snackbars, messageScope = scope) }
                         entry<Screen.Settings> {
                             SettingsRootScreen(
                                 onBack = backFrom(Screen.Settings),
