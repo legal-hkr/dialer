@@ -364,7 +364,7 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                                 },
                                 onNoContactsApp = { scope.showMessage(snackbars, noContactsApp) },
                                 onEditBeforeCalling = editBeforeCalling,
-                                onOpenCalls = { first, keys -> open(Screen.CallDetails(first, keys)) },
+                                onOpenCalls = { first, numbers -> open(Screen.CallDetails(first, numbers)) },
                                 snackbars = snackbars,
                                 messageScope = scope,
                             )
@@ -372,7 +372,7 @@ fun DialerApp(startTab: Tab, request: DestinationRequest?) {
                         entry<Screen.CallDetails> { key ->
                             CallDetailsScreen(
                                 key.key,
-                                key.keys,
+                                key.numbers,
                                 snackbars = snackbars,
                                 messageScope = scope,
                                 onBack = { if (stack.lastOrNull() == key) stack.removeAt(stack.lastIndex) },

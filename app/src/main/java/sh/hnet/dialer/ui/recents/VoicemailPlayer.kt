@@ -105,7 +105,7 @@ internal fun VoicemailPlayer(entry: CallEntry, onDelete: () -> Unit, modifier: M
             }
             if (entry.presentation == Presentation.ALLOWED && entry.number.isNotBlank()) {
                 Spacer(Modifier.width(4.dp))
-                FilledTonalIconButton(onClick = { calls.call(entry.number) }) {
+                FilledTonalIconButton(onClick = { calls.call(entry.dialed) }) {
                     Icon(painterResource(R.drawable.ic_call), contentDescription = stringResource(R.string.button_call_back))
                 }
             }

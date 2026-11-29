@@ -92,7 +92,7 @@ import sh.hnet.dialer.ui.recents.CallRow
  * @param onGone The contact was deleted while the page was open: back, with `msg_contact_gone`
  * @param onNoContactsApp Nothing takes Edit or Open in Contacts
  * @param onEditBeforeCalling Long press › Edit before calling: the number on the keypad
- * @param onOpenCalls Show all: the details of every call with this person (the first number's key, all their keys)
+ * @param onOpenCalls Show all: the details of every call with this person (the first call's key, all their numbers)
  */
 @Composable
 fun PersonScreen(
@@ -156,9 +156,9 @@ private fun PersonContent(
     val resources = LocalResources.current
     val app = context.applicationContext as DialerApplication
     val history by app.history.state.collectAsStateWithLifecycle()
-    val keys = remember(details.phones) { details.phones.map { PhoneBook.numberKey(it.number).ifEmpty { it.number } }.distinct() }
+    val numbers = remember(details.phones) { details.phones.map { it.number } }
     // Every call with this person, on any of the numbers (SPEC §7.2)
-    val calls = remember(history, keys) { (history as? HistoryState.Ready)?.calls?.filter { it.numberKey in keys }.orEmpty() }
+    val calls = remember(history, numbers) { (history as? HistoryState.Ready)?.calls?.filter { PhoneBook.isCallOf(numbers, it.numberKey, it.number) }.orEmpty() }
     val zone = remember { ZoneId.systemDefault() }
     val today = remember(calls) { LocalDate.now() }
     Column(
@@ -182,7 +182,7 @@ private fun PersonContent(
             )
         }
         SettingsGroup {
-            details.phones.forEach { phone -> row { shapes -> NumberRow(phone, shapes, onEditBeforeCalling) } }
+            details.phones.forEach { phone -> row { shapes -> NumberRow(phone, details.lookupKey, shapes, onEditBeforeCalling) } }
         }
         // Two SIMs or more: the SIM this person's calls go out with (SPEC §7.2)
         PersonSimRow(details.lookupKey)
@@ -198,7 +198,7 @@ private fun PersonContent(
                 SettingsGroup {
                     for (call in calls.take(LATEST)) row { shapes -> CallRow(call, today, Recents.dayOf(call.date, zone), shapes) }
                     row { shapes ->
-                        SegmentedListItem(onClick = { onOpenCalls(calls.first().numberKey, keys) }, shapes = shapes, colors = settingsRowColors()) {
+                        SegmentedListItem(onClick = { onOpenCalls(calls.first().numberKey, numbers) }, shapes = shapes, colors = settingsRowColors()) {
                             Text(stringResource(R.string.button_show_all_calls, calls.size), color = MaterialTheme.colorScheme.primary)
                         }
                     }
@@ -236,7 +236,7 @@ private fun PersonContent(
  * A tap calls; a long press offers Copy number and Edit before calling.
  */
 @Composable
-private fun NumberRow(phone: PhoneEntry, shapes: ListItemShapes, onEditBeforeCalling: (String) -> Unit) {
+private fun NumberRow(phone: PhoneEntry, lookupKey: String, shapes: ListItemShapes, onEditBeforeCalling: (String) -> Unit) {
     val context = LocalContext.current
     val calls = LocalCalls.current
     val clipboard = LocalClipboard.current
@@ -250,7 +250,7 @@ private fun NumberRow(phone: PhoneEntry, shapes: ListItemShapes, onEditBeforeCal
     } else type
     Box {
         SegmentedListItem(
-            onClick = { calls.call(phone.number) },
+            onClick = { calls.call(phone.number, lookupKey = lookupKey) },
             onLongClick = { menu = true },
             shapes = shapes,
             colors = settingsRowColors(),
@@ -264,9 +264,9 @@ private fun NumberRow(phone: PhoneEntry, shapes: ListItemShapes, onEditBeforeCal
                     }
                     val call = stringResource(R.string.content_description_call)
                     if (phone.isDefault) {
-                        FilledIconButton(onClick = { calls.call(phone.number) }) { Icon(painterResource(R.drawable.ic_call), contentDescription = call) }
+                        FilledIconButton(onClick = { calls.call(phone.number, lookupKey = lookupKey) }) { Icon(painterResource(R.drawable.ic_call), contentDescription = call) }
                     } else {
-                        FilledTonalIconButton(onClick = { calls.call(phone.number) }) { Icon(painterResource(R.drawable.ic_call), contentDescription = call) }
+                        FilledTonalIconButton(onClick = { calls.call(phone.number, lookupKey = lookupKey) }) { Icon(painterResource(R.drawable.ic_call), contentDescription = call) }
                     }
                 }
             },

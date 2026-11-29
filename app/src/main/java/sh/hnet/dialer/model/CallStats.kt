@@ -16,7 +16,7 @@ data class Frequent(val number: String, val numberKey: String, val contactId: Lo
  * @param display The number as shown (formatted for the phone's country), which the typed digits are found in
  * @param place Its place or country, offline
  */
-data class HistoryNumber(val number: String, val numberKey: String, val presentation: Presentation, val lastCall: Long, val display: String = number, val place: String? = null)
+data class HistoryNumber(val number: String, val numberKey: String, val presentation: Presentation, val lastCall: Long, val display: String = number, val place: String? = null, val dialed: String = number)
 
 /** A history number T9 or the search matched: the matched digits in [number] (for the highlight). */
 data class HistoryMatch(val entry: HistoryNumber, val range: IntRange?)
@@ -99,7 +99,7 @@ object CallStats {
         for (call in calls) {
             if (call.presentation != Presentation.ALLOWED || call.number.isBlank()) continue
             if (!seen.add(call.numberKey) || isContact(call.number)) continue
-            numbers += HistoryNumber(call.number, call.numberKey, call.presentation, call.date)
+            numbers += HistoryNumber(call.number, call.numberKey, call.presentation, call.date, dialed = call.dialed)
         }
         return numbers
     }

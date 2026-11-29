@@ -45,13 +45,17 @@ data class CallEntry(
     val unheard: Boolean = false,
     /** What Dialer's rules did with it (LOGIKA §19.6), from their own records; null when they didn't or nothing was kept. */
     val screening: ScreeningNote? = null,
-) {
+    /** What went after a pause or wait in the number called (`POST_DIAL_DIGITS`: ",12" for an extension); the history keeps it apart from [number]. */
+    val postDial: String = "",
     /**
-     * The key calls of one number share: the number's last nine digits (as the contacts are matched),
-     * the number itself when it has no digits (a SIP address), or the kind of a number not given.
-     * Worked out once per entry: the lists ask for it many times.
+     * The key calls of one number share: the number's key as the contacts are matched ([PhoneBook.keysOf]: its E.164, or its last nine
+     * digits when it can't be read – the history then gives it the E.164 its digits have in the other calls, [Recents.unified]), the
+     * number itself when it has no digits (a SIP address), or the kind of a number not given. Worked out once per entry: the lists ask for it many times.
      */
-    val numberKey: String = keyOf(number, presentation)
+    val numberKey: String = keyOf(number, presentation),
+) {
+    /** The number as it was called, with its extension: what Call back, Copy and Edit number take (as AOSP's dialer). */
+    val dialed: String get() = number + postDial
 
     companion object {
         /** [numberKey] of a number given as [presentation] says (also for the rules' records, which must find the same rows). */
@@ -138,7 +142,7 @@ object Recents {
             if (callDay != day) {
                 closeDay()
                 day = callDay
-            } else if (joined.isNotEmpty() && (joined.first().numberKey != call.numberKey || joined.first().kind == CallKind.VOICEMAIL || call.kind == CallKind.VOICEMAIL)) {
+            } else if (joined.isNotEmpty() && (joined.first().numberKey != call.numberKey || joined.first().postDial != call.postDial || joined.first().kind == CallKind.VOICEMAIL || call.kind == CallKind.VOICEMAIL)) {
                 // A voicemail is a row of its own (its player), never joined with calls or another voicemail
                 closeRow()
             }
@@ -179,4 +183,24 @@ object Recents {
 
     /** Every call of [row]'s number in [calls] (the details page, SPEC §6.6), newest first. */
     fun callsOf(key: String, calls: List<CallEntry>): List<CallEntry> = calls.filter { it.numberKey == key }
+
+    /**
+     * [calls] with one key per number: a call whose number can't be read as valid (no region known, a number of
+     * another country written without its code) takes the E.164 of the other calls with its last digits, when
+     * they have only one; so it joins their rows and finds their contact, as it did by the last digits alone.
+     */
+    fun unified(calls: List<CallEntry>): List<CallEntry> {
+        val exactByLoose = HashMap<String, MutableSet<String>>()
+        for (call in calls) {
+            if (call.presentation != Presentation.ALLOWED) continue
+            val keys = PhoneBook.keysOf(call.number)
+            if (keys.exact) exactByLoose.getOrPut(keys.loose) { HashSet() } += keys.key
+        }
+        if (exactByLoose.isEmpty()) return calls
+        return calls.map { call ->
+            if (call.presentation != Presentation.ALLOWED || call.numberKey.startsWith('+')) return@map call
+            val keys = PhoneBook.keysOf(call.number)
+            exactByLoose[keys.loose]?.singleOrNull()?.let { call.copy(numberKey = it) } ?: call
+        }
+    }
 }

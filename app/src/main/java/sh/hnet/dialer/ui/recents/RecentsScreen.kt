@@ -380,14 +380,14 @@ private fun HistoryList(
     val history by app.history.state.collectAsStateWithLifecycle()
     val names by produceState(NameCache.last, history, days, book, resources) {
         value = withContext(Dispatchers.Default) {
-            val index = (book as? BookState.Ready)?.let { PhoneBook.ownerIndex(it.contacts) }.orEmpty()
+            val index = (book as? BookState.Ready)?.let { PhoneBook.ownerIndex(it.contacts) } ?: PhoneBook.NumberIndex()
             val map = HashMap<String, RowName>()
             val all = (history as? HistoryState.Ready)?.calls.orEmpty() + days.flatMap { day -> day.rows.map { it.first } }
             for (first in all) {
                 // A newer read of the history or the contacts cancels this one: it stops between rows
                 ensureActive()
                 map.getOrPut(first.numberKey) {
-                    val caller = Callers.of(context, first.number, first.presentation, region) { index[PhoneBook.numberKey(it)] }
+                    val caller = Callers.of(context, first.number, first.presentation, region) { index[it] }
                     val kind = caller.phone?.let { typeLabel(resources, it.type, it.label) }?.ifEmpty { null }
                         ?: caller.detail
                         ?: if (caller.contact == null && first.presentation == Presentation.ALLOWED) PhoneNumbers.countryName(first.number, region, locale) else null
@@ -566,7 +566,7 @@ private fun HistoryRow(
             {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (row.news) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                    FilledTonalIconButton(onClick = { calls.call(first.number) }, enabled = !selecting) {
+                    FilledTonalIconButton(onClick = { calls.call(first.dialed) }, enabled = !selecting) {
                         Icon(painterResource(R.drawable.ic_call), contentDescription = stringResource(R.string.content_description_call))
                     }
                 }
@@ -643,7 +643,7 @@ private fun SelectionToolbar(
             })
         }
         TooltipIconButton(R.drawable.ic_content_copy, stringResource(R.string.content_description_copy_numbers), {
-            val numbers = chosen.map { it.first }.filter { it.presentation == Presentation.ALLOWED && it.number.isNotBlank() }.map { it.number }.distinct()
+            val numbers = chosen.map { it.first }.filter { it.presentation == Presentation.ALLOWED && it.number.isNotBlank() }.map { it.dialed }.distinct()
             onDone()
             if (numbers.isNotEmpty()) scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(null, numbers.joinToString("\n")))) }
         })

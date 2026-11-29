@@ -43,7 +43,7 @@ import sh.hnet.dialer.ui.people.phoneLine
  * (farther from the number): a tap calls, a long press opens their calls.
  */
 @Composable
-fun T9Results(matches: KeypadMatches, onAll: () -> Unit, onCall: (String) -> Unit, onOpenPerson: (ContactRow) -> Unit, onOpenDetails: (String) -> Unit) {
+fun T9Results(matches: KeypadMatches, onAll: () -> Unit, onCall: (String, String?) -> Unit, onOpenPerson: (ContactRow) -> Unit, onOpenDetails: (String) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -57,8 +57,8 @@ fun T9Results(matches: KeypadMatches, onAll: () -> Unit, onCall: (String) -> Uni
         // Best nearest the number: the history's numbers on top, then the contacts, the best last
         val count = matches.shown.size + matches.shownHistory.size
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
-            matches.shownHistory.asReversed().forEachIndexed { index, match -> HistoryRow(match, index, count, onCall, onOpenDetails) }
-            matches.shown.asReversed().forEachIndexed { index, match -> MatchRow(match, matches.shownHistory.size + index, count, { onCall(it.number) }, onOpenPerson) }
+            matches.shownHistory.asReversed().forEachIndexed { index, match -> HistoryRow(match, index, count, { onCall(it, null) }, onOpenDetails) }
+            matches.shown.asReversed().forEachIndexed { index, match -> MatchRow(match, matches.shownHistory.size + index, count, { onCall(it.number, match.contact.row.lookupKey) }, onOpenPerson) }
         }
     }
 }
@@ -82,7 +82,7 @@ private fun MatchRow(match: T9Match, index: Int, count: Int, onCall: (PhoneEntry
 /** A number of the history no contact has: the neutral avatar, the number with the match, its place or country. */
 @Composable
 private fun HistoryRow(match: HistoryMatch, index: Int, count: Int, onCall: (String) -> Unit, onOpenDetails: (String) -> Unit) {
-    val number = match.entry.number
+    val number = match.entry.dialed
     val place = match.entry.place
     SegmentedListItem(
         onClick = { onCall(number) },

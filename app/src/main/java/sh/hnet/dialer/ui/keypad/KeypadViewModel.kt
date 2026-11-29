@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.calls.Calling
 import sh.hnet.dialer.data.BookState
@@ -163,6 +164,12 @@ class KeypadViewModel(application: Application) : AndroidViewModel(application) 
     fun plus(): DialAction? = edit { it.plus() }
 
     fun insert(chars: String): DialAction? = edit { it.insert(chars) }
+
+    /** Paste: a number written alone as it is, else the first number in the text (an address with a phone number in it). */
+    suspend fun paste(text: String): DialAction? {
+        val region = country
+        return insert(withContext(Dispatchers.Default) { PhoneNumbers.pasted(text, region) })
+    }
 
     fun backspace(): DialAction? = edit { it.backspace() }
 

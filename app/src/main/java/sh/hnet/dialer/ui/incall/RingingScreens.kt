@@ -7,7 +7,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.telephony.PhoneNumberUtils
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -68,6 +67,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import sh.hnet.dialer.R
 import sh.hnet.dialer.calls.Caller
+import sh.hnet.dialer.data.formatDialable
 import sh.hnet.dialer.model.CallModel
 import sh.hnet.dialer.model.CallPhase
 import sh.hnet.dialer.model.InCallLayout
@@ -147,7 +147,7 @@ internal fun IncomingScreen(layout: InCallLayout, caller: Caller, silenced: Bool
 /** The network forwarded the call (SPEC §12.1): from which number, when it said. */
 @Composable
 private fun Forwarded(call: CallModel, region: String, modifier: Modifier) {
-    val from = call.forwardedFrom?.let { PhoneNumberUtils.formatNumber(it, region) ?: it }
+    val from = call.forwardedFrom?.let { formatDialable(it, region) }
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(painterResource(R.drawable.ic_phone_forwarded), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         Text(

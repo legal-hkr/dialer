@@ -78,6 +78,18 @@ object MissedCallNotifications {
         // A restart took every notification away: what was posted before it is no longer shown, nor taken away by the user
         val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
         if (posted.getInt(BOOT, -1) != boot) posted.edit { clear(); putInt(BOOT, boot) }
+        // A caller's key may change (this version's keys, a new SIM): posted under another one, it keeps what it was told and stays shown, without sounding again
+        val moved = HashSet<String>()
+        for ((tag, calls) in byCaller) {
+            if (posted.contains(tag)) continue
+            val ids = calls.map { it.id }.toSet()
+            // Every old entry with any of its calls (two callers that are one now bring theirs together)
+            val old = posted.all.entries.filter { (key, value) -> key != BOOT && key !in byCaller.keys && value is String && value.split(',').any { it.toLongOrNull() in ids } }
+            if (old.isEmpty()) continue
+            val told = old.flatMap { (it.value as String).split(',').mapNotNull(String::toLongOrNull) }.distinct()
+            posted.edit { putString(tag, signature(told)) }
+            if (old.any { it.key in active }) moved += tag
+        }
         // Callers whose calls were seen (or called back) lose theirs
         for (tag in active.keys - byCaller.keys) manager.cancel(tag, ID_CALLER)
         posted.edit { for (tag in posted.all.keys - byCaller.keys - BOOT) remove(tag) }
@@ -86,16 +98,16 @@ object MissedCallNotifications {
             return@withLock all.isEmpty()
         }
         // Posted for these very calls already: nothing to do for them, shown or taken away by the user
-        val changed = byCaller.filter { (tag, calls) -> signature(calls.map { it.id }) != posted.getString(tag, null) && (postNew || tag in active) }
+        val changed = byCaller.filter { (tag, calls) -> (signature(calls.map { it.id }) != posted.getString(tag, null) && (postNew || tag in active)) || tag in moved }
         if (changed.isNotEmpty()) {
             val book = withTimeoutOrNull(CONTACTS_WAIT_MS) { app.contactBook.state.first { it !is BookState.Loading } } ?: BookState.NoAccess
-            val index = (book as? BookState.Ready)?.let { PhoneBook.ownerIndex(it.contacts) }.orEmpty()
+            val index = (book as? BookState.Ready)?.let { PhoneBook.ownerIndex(it.contacts) } ?: PhoneBook.NumberIndex()
             val region = app.contactSource.region()
             val manyColors = app.preferences.listSettings.first().avatarColors
             for ((key, calls) in changed) {
                 val first = calls.first()
                 val ids = calls.map { it.id }
-                val caller = Callers.of(context, first.number, first.presentation, region) { index[PhoneBook.numberKey(it)] }
+                val caller = Callers.of(context, first.number, first.presentation, region) { index[it] }
                 val text = when {
                     calls.size > 1 -> context.getString(R.string.label_missed_calls_count, calls.size)
                     caller.contact == null && caller.detail != null -> context.getString(R.string.label_missed_call_place, caller.detail)
@@ -112,13 +124,16 @@ object MissedCallNotifications {
                     // A new missed call sounds again, also when it only adds to a caller's count (as AOSP's one per call);
                     // a redraw for calls already told about (a count going down, a new process) doesn't
                     .setOnlyAlertOnce(!(postNew && fresh(posted.getString(key, null), ids)))
+
                     .setContentIntent(recents(context))
                     .setDeleteIntent(MissedCallActionReceiver.pending(context, MissedCallActionReceiver.ACTION_DISMISSED, key, ids))
                     .setAutoCancel(true)
                     .setPublicVersion(hidden(context, calls.size, first.date))
+                // A caller moved to a new tag is a new notification to the system, which alert-once doesn't cover: silent unless a call is new (a child of the group leaves alerting to its summary, which never alerts)
+                if (key in moved && !fresh(posted.getString(key, null), ids)) builder.setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
                 CallNotifications.avatar(context, caller, manyColors)?.let { builder.setLargeIcon(Icon.createWithBitmap(it)) }
                 if (first.presentation == Presentation.ALLOWED && first.number.isNotBlank()) {
-                    builder.addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_call), context.getString(R.string.button_call_back), callBack(context, key, ids, first.number)).build())
+                    builder.addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_call), context.getString(R.string.button_call_back), callBack(context, key, ids, first.dialed)).build())
                     ContactIntents.message(context, first.number)?.let { message ->
                         val sms = PendingIntent.getActivity(context, ("sms$key").hashCode(), message.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                         builder.addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_sms), context.getString(R.string.button_message), sms).build())

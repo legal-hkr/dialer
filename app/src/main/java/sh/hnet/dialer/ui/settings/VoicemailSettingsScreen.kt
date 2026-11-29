@@ -6,7 +6,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -24,6 +23,7 @@ import kotlinx.coroutines.withContext
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
 import sh.hnet.dialer.calls.Calling
+import sh.hnet.dialer.data.formatDialable
 import sh.hnet.dialer.model.PhoneNumbers
 import sh.hnet.dialer.phone.SimState
 import sh.hnet.dialer.ui.calls.showMessage
@@ -80,7 +80,7 @@ fun VoicemailSettingsScreen(onBack: () -> Unit, snackbars: SnackbarHostState, me
 @SuppressLint("MissingPermission")
 private fun voicemailNumbers(context: Context, sims: SimState, region: String): Map<String?, String?>? {
     if (context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return null
-    val shown: (String?) -> String? = { number -> number?.takeIf { it.isNotBlank() }?.let { PhoneNumberUtils.formatNumber(it, PhoneNumbers.regionOf(it, region)) ?: it } }
+    val shown: (String?) -> String? = { number -> number?.takeIf { it.isNotBlank() }?.let { formatDialable(it, PhoneNumbers.regionOf(it, region)) } }
     return try {
         val telephony = context.getSystemService(TelephonyManager::class.java)
         if (sims.accounts.size < 2) {

@@ -102,7 +102,7 @@ fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, onO
     // Off the main thread, a keystroke behind at most (kept meanwhile, so the line doesn't blink on every key); emptied with the number
     val emergency = input.text.isNotEmpty() && typed.emergency
     // A contact's number typed whole names the contact; an unknown one its place (SPEC §5.1, §5.5)
-    val owner = matches.owner?.takeIf { (_, phone) -> PhoneBook.numberKey(phone.number) == PhoneBook.numberKey(input.text) }
+    val owner = matches.owner?.takeIf { (_, phone) -> PhoneBook.same(phone.number, input.text) }
     val place = typed.place.takeIf { input.text.isNotEmpty() }
     val act: (DialAction?) -> Unit = { action -> action?.let { calls.perform(it, fromKeypad = true) } }
     // Two SIMs or more (SPEC §10.1): the SIM the call would use for this number, and the others in the button's menu
@@ -135,7 +135,7 @@ fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, onO
     val paste: () -> Unit = {
         scope.launch {
             val text = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-            if (!text.isNullOrEmpty()) act(model.insert(text))
+            if (!text.isNullOrEmpty()) act(model.paste(text))
         }
     }
     val noContactsApp = stringResource(R.string.msg_no_contacts_app)
@@ -153,7 +153,7 @@ fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, onO
                             matches,
                             onAll = { onOpenSearch(input.text) },
                             // A call from T9 is a keypad call: the digits clear once it went out (as AOSP after a call from its search)
-                        onCall = { calls.call(it, fromKeypad = true) },
+                        onCall = { number, lookupKey -> calls.call(number, fromKeypad = true, lookupKey = lookupKey) },
                             onOpenPerson = onOpenPerson,
                             onOpenDetails = onOpenDetails,
                         )
@@ -185,11 +185,11 @@ fun KeypadScreen(snackbars: SnackbarHostState, messageScope: CoroutineScope, onO
                 onPress = tones::start,
                 onRelease = { tones.stop(it) },
                 onKey = { act(model.key(it)) },
-                // Long press: 0 types `+`, 1 calls voicemail
+                // Long press: 0 types `+`, 1 calls voicemail – only with nothing typed (as AOSP), else it types its 1
                 onLongKey = { key ->
                     when (key) {
                         '0' -> act(model.plus())
-                        '1' -> calls.callVoicemail()
+                        '1' -> if (app.keypadNumber.value.text.isEmpty()) calls.callVoicemail() else act(model.key('1'))
                     }
                 },
             )

@@ -52,4 +52,17 @@ class SearchTest {
         assertTrue(!Search.isNumberQuery("12"))
         assertTrue(Search.isNumberQuery("(22) 123"))
     }
+
+    @Test
+    fun aNationalNumberWithItsTrunkPrefixFindsTheInternationalOne() {
+        // The UK's 0 before the national number; Poland has none
+        assertTrue(Search.findNumber("+44 7700 900123", "07700 900", "44") != null)
+        assertTrue(Search.findNumber("+49 30 1234567", "030 1234", "49") != null)
+        assertNull(Search.findNumber("+48 601 234 567", "0601", "48"))
+        // Only as the national number's start: Cologne's 0221 isn't any 221
+        assertNull(Search.findNumber("+49 89 221 5000", "0221", "49"))
+        assertTrue(Search.findNumber("+49 221 1234567", "0221", "49") != null)
+        // A number stored nationally without the prefix (the US): the query's start is the number's
+        assertTrue(Search.findNumber("(212) 555-0123", "1212555", "1") != null)
+    }
 }

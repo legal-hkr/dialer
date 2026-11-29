@@ -63,9 +63,9 @@ object Search {
     }
 
     /**
-     * Whether a number query matches [number]: the query's digits anywhere in the number's, also with
-     * the region's country code [countryCode] (or 00 and the code) taken off the query's start. Returns the matched digits
-     * of [number] as a range over its characters, for the highlight.
+     * Whether a number query matches [number]: the query's digits anywhere in the number's, also with the region's country code
+     * [countryCode] (or 00 and the code) taken off the query's start, or the region's trunk prefix (the UK's and Germany's 0: "07700 900"
+     * finds "+44 7700 900123"). Returns the matched digits of [number] as a range over its characters, for the highlight.
      */
     fun findNumber(number: String, query: String, countryCode: String?): IntRange? {
         val queryDigits = query.filter { it.isDigit() }
@@ -73,10 +73,21 @@ object Search {
         val numberDigits = number.filter { it.isDigit() }
         // The country code typed with + (its digits) or with 00 (LOGIKA §4.3; an addition to Contacts' rule)
         val withoutCode = countryCode?.let { cc -> listOf("00$cc", cc).firstNotNullOfOrNull { prefix -> queryDigits.removePrefix(prefix).takeIf { it != queryDigits && it.length >= 3 } } }
-        val queries = listOfNotNull(queryDigits, withoutCode)
-        for (q in queries) {
+        val withoutTrunk = countryCode?.let(PhoneNumbers::trunkPrefix)?.let { trunk -> queryDigits.removePrefix(trunk).takeIf { it != queryDigits && it.length >= 3 } }
+        for (q in listOfNotNull(queryDigits, withoutCode)) {
             val at = numberDigits.indexOf(q)
             if (at >= 0) return digitRange(number, at, q.length)
+        }
+        // Without its trunk prefix the query is the national number's start: right after the number's country code ("0221" is Cologne, not any 221),
+        // or the very start of a number stored nationally without the prefix (the US' "(212) 555-…" for "1212555")
+        if (withoutTrunk != null) {
+            val international = number.trimStart().startsWith('+') || numberDigits.startsWith("00")
+            val starts = listOfNotNull(
+                "00$countryCode".takeIf { numberDigits.startsWith(it) }?.length,
+                countryCode.takeIf { number.trimStart().startsWith('+') && numberDigits.startsWith(it) }?.length,
+                0.takeIf { !international },
+            )
+            starts.firstOrNull { numberDigits.startsWith(withoutTrunk, it) }?.let { return digitRange(number, it, withoutTrunk.length) }
         }
         return null
     }

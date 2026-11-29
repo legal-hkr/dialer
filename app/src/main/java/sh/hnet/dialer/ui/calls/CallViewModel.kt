@@ -80,16 +80,18 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The SIM chosen for the waiting action (the menu, the sheet); null: chosen again once it may call. */
     private var pendingSim: String? = null
+    private var pendingLookupKey: String? = null
     private var pendingVoicemail = false
 
     /**
      * Calls [number] (a contact's, a search's): an emergency number, a code or a number as the keypad
      * would. [fromKeypad] for a T9 match: the keypad's digits clear once it went out, as after Call.
+     * [lookupKey]: the contact the screen called it for, whose SIM is used and remembered (two contacts may share a number).
      */
-    fun call(number: String, fromKeypad: Boolean = false) {
+    fun call(number: String, fromKeypad: Boolean = false, lookupKey: String? = null) {
         val text = NumberInput.ofStored(number).text
         val action = DialString.onCall(text, calling::isEmergency) ?: return
-        perform(action, fromKeypad)
+        perform(action, fromKeypad, lookupKey = lookupKey)
     }
 
     /**
@@ -100,6 +102,7 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
     fun permissionDropped() {
         pending = null
         pendingSim = null
+        pendingLookupKey = null
         pendingFromKeypad = false
         pendingVoicemail = false
     }
@@ -112,10 +115,12 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
     fun afterPhonePermission(granted: Boolean) {
         val action = pending
         val sim = pendingSim
+        val lookupKey = pendingLookupKey
         val fromKeypad = pendingFromKeypad
         val voicemail = pendingVoicemail
         pending = null
         pendingSim = null
+        pendingLookupKey = null
         pendingFromKeypad = false
         pendingVoicemail = false
         if (voicemail) {
@@ -124,22 +129,22 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (action == null) return
         // The SIM chosen before the question (the menu, the sheet) stays the call's
-        if (granted && (if (sim != null) withAccount(action, sim, app.sims.current(), fromKeypad, asked = true) else perform(action, fromKeypad, asked = true))) return
+        if (granted && (if (sim != null) withAccount(action, sim, app.sims.current(), fromKeypad, asked = true) else perform(action, fromKeypad, asked = true, lookupKey = lookupKey))) return
         handOver(action, fromKeypad)
     }
 
     /** True when the action was taken care of; false when it still waits for the Phone permissions. */
-    fun perform(action: DialAction, fromKeypad: Boolean, asked: Boolean = false): Boolean {
+    fun perform(action: DialAction, fromKeypad: Boolean, asked: Boolean = false, lookupKey: String? = null): Boolean {
         // Two SIMs or more (LOGIKA §5): the remembered, the default, or the sheet; never for emergency numbers or codes
         if (action is DialAction.Number && calling.canCall()) {
             val sims = app.sims.current()
-            if (sims.accounts.size > 1) return withSim(action.number, sims, fromKeypad, asked)
+            if (sims.accounts.size > 1) return withSim(action.number, sims, fromKeypad, asked, lookupKey)
         }
-        return outcome(calling.perform(action), action, null, fromKeypad, asked)
+        return outcome(calling.perform(action), action, null, fromKeypad, asked, lookupKey)
     }
 
     /** What an attempt came to; false when it still waits for the Phone permissions after they were asked ([asked]). */
-    private fun outcome(outcome: CallOutcome, action: DialAction, simKey: String?, fromKeypad: Boolean, asked: Boolean): Boolean {
+    private fun outcome(outcome: CallOutcome, action: DialAction, simKey: String?, fromKeypad: Boolean, asked: Boolean, lookupKey: String? = null): Boolean {
         when (outcome) {
             CallOutcome.PLACED, CallOutcome.HANDED_OVER -> if (fromKeypad) clearKeypad()
             CallOutcome.CODE_SENT -> {
@@ -157,6 +162,7 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
                 if (pending != null || pendingVoicemail) return true
                 pending = action
                 pendingSim = simKey
+                pendingLookupKey = lookupKey
                 pendingFromKeypad = fromKeypad
                 events.trySend(CallEvent.AskPhone)
             }
@@ -182,9 +188,10 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** The SIM for [number] chosen at once from what was read (no wait between the tap and the call, so a second tap finds the keypad cleared). */
-    private fun withSim(number: String, sims: SimState, fromKeypad: Boolean, asked: Boolean): Boolean {
-        val owner = ownerOf(number)
-        val lookupKey = owner?.first?.row?.lookupKey
+    private fun withSim(number: String, sims: SimState, fromKeypad: Boolean, asked: Boolean, given: String? = null): Boolean {
+        // The contact the screen called for, else whoever the number belongs to
+        val owner = given?.let { ownerByKey(it, number) } ?: ownerOf(number)
+        val lookupKey = given ?: owner?.first?.row?.lookupKey
         val memory = app.simMemory.state.value
         if (lookupKey != null && memory == null) {
             // The memory not read yet (a call right after the start): waited for once, other taps meanwhile ignored
@@ -193,7 +200,7 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch {
                 app.simMemory.all.first()
                 deciding = false
-                if (!withSim(number, sims, fromKeypad, asked)) handOver(DialAction.Number(number), fromKeypad)
+                if (!withSim(number, sims, fromKeypad, asked, given)) handOver(DialAction.Number(number), fromKeypad)
             }
             return true
         }
@@ -210,6 +217,13 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun withAccount(action: DialAction, key: String?, sims: SimState, fromKeypad: Boolean, asked: Boolean): Boolean =
         outcome(calling.performWith(action, key?.let { sims.handles[it] }), action, key, fromKeypad, asked)
+
+    /** The contact known by [lookupKey] with its entry for [number], from the contacts read so far. */
+    private fun ownerByKey(lookupKey: String, number: String): Pair<BookContact, PhoneEntry>? {
+        val contact = (app.contactBook.state.value as? BookState.Ready)?.contacts?.firstOrNull { it.row.lookupKey == lookupKey } ?: return null
+        val phone = contact.phones.firstOrNull { PhoneBook.same(it.number, number) } ?: contact.phones.firstOrNull { it.number == number } ?: return null
+        return contact to phone
+    }
 
     /** The contact [number] belongs to, from the contacts read so far. */
     private fun ownerOf(number: String): Pair<BookContact, PhoneEntry>? =

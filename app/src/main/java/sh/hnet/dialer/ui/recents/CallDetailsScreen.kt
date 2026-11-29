@@ -103,13 +103,13 @@ import sh.hnet.dialer.ui.people.ContactIntents
  * Block or Unblock, and Delete from history. Closes itself once the number has no calls left.
  *
  * @param key The number's key ([CallEntry.numberKey])
- * @param keys A contact's numbers' keys, for all its calls (the person page's Show all); empty: [key]'s alone
+ * @param numbers A contact's numbers, for all its calls (the person page's Show all); empty: [key]'s alone
  * @param onDeleted Delete from history: the page closes and Recents offers Undo
  */
 @Composable
 fun CallDetailsScreen(
     key: String,
-    keys: List<String>,
+    numbers: List<String>,
     snackbars: SnackbarHostState,
     messageScope: CoroutineScope,
     onBack: () -> Unit,
@@ -123,8 +123,8 @@ fun CallDetailsScreen(
     val state by app.history.state.collectAsStateWithLifecycle()
     val book by app.contactBook.state.collectAsStateWithLifecycle()
     val ready = state as? HistoryState.Ready
-    val calls = remember(ready, key, keys) {
-        ready?.let { state -> if (keys.isEmpty()) Recents.callsOf(key, state.calls) else state.calls.filter { it.numberKey in keys } }.orEmpty()
+    val calls = remember(ready, key, numbers) {
+        ready?.let { state -> if (numbers.isEmpty()) Recents.callsOf(key, state.calls) else state.calls.filter { PhoneBook.isCallOf(numbers, it.numberKey, it.number) } }.orEmpty()
     }
     val resources = LocalResources.current
     // Deleted (here or elsewhere) or access gone: nothing to show
@@ -145,13 +145,15 @@ fun CallDetailsScreen(
         }
         val caller by produceState(placeholder, first.number, first.presentation, book) {
             value = withContext(Dispatchers.Default) {
-                val index = (book as? BookState.Ready)?.let { PhoneBook.ownerIndex(it.contacts) }.orEmpty()
-                Callers.of(context, first.number, first.presentation, region) { index[PhoneBook.numberKey(it)] }
+                val index = (book as? BookState.Ready)?.let { PhoneBook.ownerIndex(it.contacts) } ?: PhoneBook.NumberIndex()
+                Callers.of(context, first.number, first.presentation, region) { index[it] }
             }
         }
         val number = first.number.takeIf { first.presentation == Presentation.ALLOWED && it.isNotBlank() }
-        val targetNumbers = remember(calls, number, keys) {
-            if (keys.isEmpty()) listOfNotNull(number) else calls.filter { it.presentation == Presentation.ALLOWED && it.number.isNotBlank() }.distinctBy { it.numberKey }.map { it.number }
+        // Called, copied and edited with its extension
+        val dialed = number?.let { first.dialed }
+        val targetNumbers = remember(calls, number, numbers) {
+            if (numbers.isEmpty()) listOfNotNull(number) else calls.filter { it.presentation == Presentation.ALLOWED && it.number.isNotBlank() }.distinctBy { it.numberKey }.map { it.number }
         }
         val targets = rememberBlockTargets(targetNumbers)
         // Read again on every return (past midnight, a new time zone)
@@ -167,10 +169,10 @@ fun CallDetailsScreen(
                 Modifier.fillMaxSize().widthIn(max = 600.dp),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
             ) {
-                item(key = "hero") { Hero(first, caller, number, onEditBeforeCalling) }
-                if (number != null) {
+                item(key = "hero") { Hero(first, caller, dialed, onEditBeforeCalling) }
+                if (dialed != null) {
                     item(key = "actions") {
-                        Box(Modifier.padding(top = 16.dp)) { Actions(number, caller.contact?.row, known = caller !== placeholder, onOpenPerson, onEditBeforeCalling, onNoContactsApp) }
+                        Box(Modifier.padding(top = 16.dp)) { Actions(dialed, caller.contact?.row, known = caller !== placeholder, onOpenPerson, onEditBeforeCalling, onNoContactsApp) }
                     }
                 }
                 item(key = "calls") {
@@ -303,15 +305,18 @@ private fun Actions(number: String, contact: ContactRow?, known: Boolean, onOpen
     val calls = LocalCalls.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    val message = remember(number) { ContactIntents.message(context, number) }
+    // A message goes to the number without its extension, and a new contact gets the number the history gives
+    val plain = number.substringBefore(',').substringBefore(';')
+    val message = remember(number) { ContactIntents.message(context, plain) }
     val actions = buildList {
-        add(Action(R.drawable.ic_call, R.string.button_call) { calls.call(number) })
+        // For the contact the page is about (two may share the number): their SIM
+        add(Action(R.drawable.ic_call, R.string.button_call) { calls.call(number, lookupKey = contact?.lookupKey) })
         message?.let { add(Action(R.drawable.ic_sms, R.string.button_message) { ContactIntents.send(context, it) }) }
         if (contact != null) {
             add(Action(R.drawable.ic_contacts, R.string.label_open_person) { onOpenPerson(contact) })
         } else {
             // Not before the number's contact is looked up: a quick tap would add a contact that exists
-            add(Action(R.drawable.ic_person_add, R.string.label_add_short) { if (known && !ContactIntents.newContact(context, number)) onNoContactsApp() })
+            add(Action(R.drawable.ic_person_add, R.string.label_add_short) { if (known && !ContactIntents.newContact(context, plain)) onNoContactsApp() })
         }
         add(Action(R.drawable.ic_content_copy, R.string.button_copy) {
             // No snackbar: the system shows its own confirmation of a copy

@@ -6,11 +6,24 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /** Recents' rules (SPEC §6.1, §6.2, LOGIKA §9.2), row by row. */
 class RecentsTest {
+    // The phone's region as the app sets it: national numbers are read as Polish ones
+    @Before
+    fun polish() {
+        PhoneBook.region = "PL"
+    }
+
+    @After
+    fun noRegion() {
+        PhoneBook.region = ""
+    }
+
     private val zone: ZoneId = ZoneOffset.UTC
 
     private fun at(day: Int, hour: Int, minute: Int = 0) = LocalDateTime.of(2026, 11, day, hour, minute).toInstant(ZoneOffset.UTC).toEpochMilli()
@@ -176,5 +189,23 @@ class RecentsTest {
         val row = Recents.days(listOf(unheard), RecentsFilter.ALL, zone).single().rows.single()
         assertEquals(true, row.news)
         assertEquals(false, row.unseen)
+    }
+
+    @Test
+    fun aCallBackKeepsItsExtension() {
+        val call = CallEntry(1, "+48221234567", Presentation.ALLOWED, CallKind.OUTGOING, 0, postDial = ",,12")
+        assertEquals("+48221234567,,12", call.dialed)
+        assertEquals(CallEntry(2, "+48221234567", Presentation.ALLOWED, CallKind.OUTGOING, 0).numberKey, call.numberKey)
+    }
+
+    @Test
+    fun withoutARegionANationalNumberStillJoinsItsInternationalOne() {
+        // No network and a language without a country: "601 234 567" can't be read, "+48 601 234 567" can
+        PhoneBook.region = ""
+        val calls = listOf(call("+48601234567", CallKind.MISSED, at(27, 14)), call("601 234 567", CallKind.OUTGOING, at(27, 13)))
+        assertEquals(2, Recents.days(calls, RecentsFilter.ALL, zone).single().rows.size)
+        val unified = Recents.unified(calls)
+        assertEquals(1, Recents.days(unified, RecentsFilter.ALL, zone).single().rows.size)
+        assertEquals("+48601234567", unified[1].numberKey)
     }
 }

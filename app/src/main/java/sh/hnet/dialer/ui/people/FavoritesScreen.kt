@@ -104,10 +104,10 @@ fun FavoritesScreen(
         if (history == HistoryState.Loading) return@produceState
         value = withContext(Dispatchers.Default) {
             val calls = (history as? HistoryState.Ready)?.calls ?: return@withContext emptyList()
-            val index = (state as? BookState.Ready)?.let { PhoneBook.ownerIndex(it.contacts) }.orEmpty()
-            CallStats.frequent(calls, System.currentTimeMillis()) { number -> index[PhoneBook.numberKey(number)]?.first?.row?.let { NumberOwner(it.id, it.starred) } }
+            val index = (state as? BookState.Ready)?.let { PhoneBook.ownerIndex(it.contacts) } ?: PhoneBook.NumberIndex()
+            CallStats.frequent(calls, System.currentTimeMillis()) { number -> index[number]?.first?.row?.let { NumberOwner(it.id, it.starred) } }
                 .map { item ->
-                    val caller = Callers.of(context, item.number, Presentation.ALLOWED, region) { index[PhoneBook.numberKey(it)] }
+                    val caller = Callers.of(context, item.number, Presentation.ALLOWED, region) { index[it] }
                     val kind = caller.phone?.let { typeLabel(resources, it.type, it.label) }?.ifEmpty { null }
                         ?: caller.detail
                         ?: if (caller.contact == null) PhoneNumbers.countryName(item.number, region, locale) else null
@@ -225,7 +225,7 @@ private fun FavoriteTile(contact: BookContact, onOpenPerson: (ContactRow) -> Uni
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .combinedClickable(onLongClick = { menu = true }) {
-                contact.callTarget?.let { calls.call(it.number) } ?: run { menu = false }
+                contact.callTarget?.let { calls.call(it.number, lookupKey = row.lookupKey) } ?: run { menu = false }
             }
             .padding(vertical = 4.dp)
             .semantics(mergeDescendants = true) { contentDescription = row.name },
@@ -236,7 +236,7 @@ private fun FavoriteTile(contact: BookContact, onOpenPerson: (ContactRow) -> Uni
                 expanded = menu != null,
                 phones = contact.phones,
                 onDismiss = { menu = null },
-                onCall = { calls.call(it.number) },
+                onCall = { calls.call(it.number, lookupKey = row.lookupKey) },
                 onOpenPerson = if (menu == true) ({ onOpenPerson(row) }) else null,
             )
         }

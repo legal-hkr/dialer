@@ -21,6 +21,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -43,6 +45,7 @@ import sh.hnet.dialer.model.CallEntry
 import sh.hnet.dialer.model.CallKind
 import sh.hnet.dialer.model.MissedReason
 import sh.hnet.dialer.model.Presentation
+import sh.hnet.dialer.model.Recents
 import sh.hnet.dialer.model.ScreeningRecord
 import sh.hnet.dialer.model.ScreeningRecords
 import sh.hnet.dialer.notify.MissedCallNotifications
@@ -93,6 +96,13 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
         awaitClose { context.contentResolver.unregisterContentObserver(observer) }
     }
 
+    /** The numbers' keys are read in another region now (a new SIM's country): the history is read again, so every key is of one region. */
+    private val rekeys = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    fun rekey() {
+        rekeys.tryEmit(Unit)
+    }
+
     /** The calls read last, kept through a read that fails. */
     private var last: List<CallEntry>? = null
 
@@ -101,7 +111,7 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
 
     val state: StateFlow<HistoryState> = access.flatMapLatest { granted ->
         if (!granted) return@flatMapLatest flowOf(HistoryState.NoAccess)
-        val read = changes.debounce(300).onStart { emit(Unit) }.mapLatest {
+        val read = merge(changes, rekeys).debounce(300).onStart { emit(Unit) }.mapLatest {
             try {
                 read().also {
                     last = it
@@ -121,7 +131,7 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
         }
         // Dialer's rules' records joined in (LOGIKA §19.6): written while a call rings, they may come after its row
         combine(read, hidden, notes) { calls, gone, records ->
-            if (calls == null) HistoryState.NoAccess else HistoryState.Ready(ScreeningRecords.attach(if (gone.isEmpty()) calls else calls.filter { it.id !in gone }, records))
+            if (calls == null) HistoryState.NoAccess else HistoryState.Ready(ScreeningRecords.attach(Recents.unified(if (gone.isEmpty()) calls else calls.filter { it.id !in gone }), records))
         }
     }
         .flowOn(Dispatchers.Default)
@@ -141,7 +151,7 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
         val columns = arrayOf(
             Calls._ID, Calls.NUMBER, Calls.NUMBER_PRESENTATION, Calls.TYPE, Calls.DATE, Calls.DURATION,
             Calls.PHONE_ACCOUNT_ID, Calls.FEATURES, Calls.NEW, Calls.IS_READ, Calls.MISSED_REASON, Calls.BLOCK_REASON,
-            Calls.VOICEMAIL_URI, Calls.TRANSCRIPTION,
+            Calls.VOICEMAIL_URI, Calls.TRANSCRIPTION, Calls.POST_DIAL_DIGITS,
         )
         val calls = ArrayList<CallEntry>()
         // Voicemails only through the call log's voicemail address, and only for a holder of READ_VOICEMAIL (else the query throws);
@@ -164,6 +174,7 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
             val block = c.getColumnIndexOrThrow(Calls.BLOCK_REASON)
             val voicemail = c.getColumnIndexOrThrow(Calls.VOICEMAIL_URI)
             val transcription = c.getColumnIndexOrThrow(Calls.TRANSCRIPTION)
+            val postDial = c.getColumnIndexOrThrow(Calls.POST_DIAL_DIGITS)
             while (c.moveToNext()) {
                 val kind = kind(c.getInt(type)) ?: continue
                 val bits = c.getInt(features)
@@ -186,6 +197,7 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
                     voicemailUri = if (kind == CallKind.VOICEMAIL) c.getString(voicemail)?.takeIf { it.isNotBlank() } else null,
                     transcription = if (kind == CallKind.VOICEMAIL) c.getString(transcription)?.takeIf { it.isNotBlank() } else null,
                     unheard = kind == CallKind.VOICEMAIL && (c.isNull(read) || c.getInt(read) == 0),
+                    postDial = c.getString(postDial).orEmpty(),
                 )
             }
         }
@@ -301,7 +313,8 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
      */
     suspend fun unseenMissed(includeHidden: Boolean = false): List<CallEntry> {
         val gone = if (includeHidden) emptySet() else hidden.value
-        return read().filter { it.unseen && it.id !in gone }
+        // Keyed as Recents keys them: one caller, one notification
+        return Recents.unified(read()).filter { it.unseen && it.id !in gone }
     }
 
     /** A voicemail was played (SPEC §17.3): heard, in the voicemail storage (the source tells the server). */

@@ -26,7 +26,7 @@ sealed interface Screen : NavKey {
     @Serializable data class Person(val lookupKey: String, val id: Long) : Screen
 
     /** A number's calls (SPEC §6.6), by the number's key. */
-    @Serializable data class CallDetails(val key: String, val keys: List<String> = emptyList()) : Screen
+    @Serializable data class CallDetails(val key: String, val numbers: List<String> = emptyList()) : Screen
 
     @Serializable data object SettingsAppearance : Screen
 

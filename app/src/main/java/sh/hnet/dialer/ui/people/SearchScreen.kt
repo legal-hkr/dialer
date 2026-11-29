@@ -134,7 +134,7 @@ fun SearchScreen(initial: String, t9: Boolean, onBack: () -> Unit, onOpenPerson:
                         ResultRow(result, place, current.results.size, onOpen = {
                             keyboard?.hide()
                             onOpenPerson(result.contact.row)
-                        }) { calls.call(it) }
+                        }) { calls.call(it, lookupKey = result.contact.row.lookupKey) }
                     }
                 }
                 if (current.history.isNotEmpty()) {
@@ -150,7 +150,7 @@ fun SearchScreen(initial: String, t9: Boolean, onBack: () -> Unit, onOpenPerson:
                         HistoryResultRow(match, place, current.history.size, onOpen = {
                             keyboard?.hide()
                             onOpenDetails(match.entry.numberKey)
-                        }) { calls.call(match.entry.number) }
+                        }) { calls.call(match.entry.dialed) }
                     }
                 }
                 if (current.results.isEmpty() && current.history.isEmpty() && !current.noAccess) {

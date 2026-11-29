@@ -24,6 +24,7 @@ import sh.hnet.dialer.data.SimMemory
 import sh.hnet.dialer.data.VoicemailStatusSource
 import sh.hnet.dialer.model.BlockingRules
 import sh.hnet.dialer.model.NumberInput
+import sh.hnet.dialer.model.PhoneBook
 import sh.hnet.dialer.model.PhoneNumbers
 import sh.hnet.dialer.model.RecentsFilter
 import sh.hnet.dialer.notify.CallNotifications
@@ -87,6 +88,8 @@ class DialerApplication : Application() {
     override fun onCreate() {
         PhoneNumbers.homeRegion = systemRegion()
         super.onCreate()
+        // The region the numbers' keys read national numbers in (before anything works one out)
+        PhoneBook.region = contactSource.keyRegion()
         CallNotifications.createChannels(this)
         // libphonenumber's metadata for the phone's country read once in the background: the keypad's first key doesn't wait for it
         appScope.launch(Dispatchers.Default) { PhoneNumbers.formatTyped("1", contactSource.region()) }
@@ -94,8 +97,14 @@ class DialerApplication : Application() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // The phone's region setting may have changed
-        PhoneNumbers.homeRegion = systemRegion()
+        // The phone's region setting may have changed, or the SIM (its country comes with a configuration change): the history's keys follow
+        val home = systemRegion()
+        val keys = contactSource.keyRegion()
+        if (home != PhoneNumbers.homeRegion || keys != PhoneBook.region) {
+            PhoneNumbers.homeRegion = home
+            PhoneBook.region = keys
+            history.rekey()
+        }
     }
 
     /** The region of the phone's first language (not the app's own language, which may have none). */

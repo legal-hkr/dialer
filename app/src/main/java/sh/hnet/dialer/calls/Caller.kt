@@ -1,10 +1,10 @@
 package sh.hnet.dialer.calls
 
 import android.content.Context
-import android.telephony.PhoneNumberUtils
 import java.util.Locale
 import sh.hnet.dialer.R
 import sh.hnet.dialer.data.BookState
+import sh.hnet.dialer.data.formatDialable
 import sh.hnet.dialer.model.BookContact
 import sh.hnet.dialer.model.CallModel
 import sh.hnet.dialer.model.PhoneBook
@@ -47,10 +47,10 @@ object Callers {
             val detail = if (type.isEmpty()) phone.display else context.getString(R.string.label_match_phone, type, phone.display)
             val kind = if (phone.type != 0) type.lowercase(context.resources.configuration.locales[0]) else type
             // A contact without a name (only a number in it): shown by its number
-            val name = contact.row.name.ifBlank { PhoneNumberUtils.formatNumber(number, PhoneNumbers.regionOf(number, region)) ?: number }
+            val name = contact.row.name.ifBlank { formatDialable(number, PhoneNumbers.regionOf(number, region)) }
             return Caller(name, detail, contact, phone, kind.ifEmpty { null })
         }
-        val shown = PhoneNumberUtils.formatNumber(number, PhoneNumbers.regionOf(number, region)) ?: number
+        val shown = formatDialable(number, PhoneNumbers.regionOf(number, region))
         val place = PhoneNumbers.place(number, region, Locale.getDefault())
         return Caller(shown, place, null, null, place)
     }

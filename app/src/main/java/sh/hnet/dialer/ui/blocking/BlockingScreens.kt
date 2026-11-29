@@ -131,9 +131,9 @@ fun BlockedNumbersScreen(onBack: () -> Unit, snackbars: SnackbarHostState, messa
             return@produceState
         }
         value = withContext(Dispatchers.Default) {
-            val owners = (book as? BookState.Ready)?.let { PhoneBook.ownerIndex(it.contacts) }.orEmpty()
+            val owners = (book as? BookState.Ready)?.let { PhoneBook.ownerIndex(it.contacts) } ?: PhoneBook.NumberIndex()
             entries.map { entry ->
-                val caller = Callers.of(context, entry.number, Presentation.ALLOWED, region) { owners[PhoneBook.numberKey(it)] }
+                val caller = Callers.of(context, entry.number, Presentation.ALLOWED, region) { owners[it] }
                 BlockedRowData(entry, caller, if (caller.contact != null) caller.detail else PhoneNumbers.place(entry.number, region, locale) ?: PhoneNumbers.countryName(entry.number, region, locale))
             }
         }

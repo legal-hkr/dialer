@@ -147,7 +147,7 @@ private fun ContactList(state: BookState.Ready, onOpenPerson: (ContactRow) -> Un
                             modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = if (place < size - 1) 2.dp else 0.dp),
                             colors = settingsRowColors(),
                             leadingContent = { Avatar(row.name, row.lookupKey, row.photo, 40.dp, initials = row.initials, large = row.largePhoto) },
-                            trailingContent = contact?.let { { ContactCallButton(it) { phone -> calls.call(phone.number) } } },
+                            trailingContent = contact?.let { { ContactCallButton(it) { phone -> calls.call(phone.number, lookupKey = it.row.lookupKey) } } },
                         ) {
                             Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }

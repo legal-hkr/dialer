@@ -3,9 +3,12 @@ package sh.hnet.dialer.model
 import com.google.i18n.phonenumbers.NumberParseException
 import com.google.i18n.phonenumbers.PhoneNumberUtil
 import com.google.i18n.phonenumbers.PhoneNumberUtil.PhoneNumberType
+import com.google.i18n.phonenumbers.Phonenumber
+import com.google.i18n.phonenumbers.ShortNumberInfo
 import com.google.i18n.phonenumbers.geocoding.PhoneNumberOfflineGeocoder
 import java.text.Collator
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /** Formatting and describing numbers offline with libphonenumber (SPEC §5.2, §5.5); no Android, so tested on the JVM. */
 object PhoneNumbers {
@@ -107,6 +110,85 @@ object PhoneNumbers {
         }
         if (!util.isValidNumber(parsed)) return null
         return geocoder.getDescriptionForNumber(parsed, locale, UNKNOWN_REGION).takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * What Paste puts on the keypad from [text] (SPEC §5.2): a number written alone as it is (spaces, dashes and brackets drop on insert, codes and pauses stay);
+     * from text around a number ("ul. Długa 5, tel. 22 123 45 67") the first valid number libphonenumber finds in it, read in [region]; else a code
+     * in it (*100#), else a short number the region knows ("tel. 112": an emergency or short number isn't a valid one); nothing without one.
+     */
+    fun pasted(whole: String, region: String): String {
+        if (whole.all { it.isDigit() || it in PLAIN_NUMBER || it.isWhitespace() }) return whole
+        // A long text is looked at only from its start
+        val text = whole.take(MAX_PASTE)
+        val regions = listOfNotNull(region.uppercase(Locale.ROOT), homeRegion?.uppercase(Locale.ROOT)).distinct()
+        for (where in regions) {
+            val found = try {
+                util.findNumbers(text, where, PhoneNumberUtil.Leniency.VALID, Long.MAX_VALUE).firstOrNull()
+            } catch (_: RuntimeException) {
+                null
+            }
+            if (found != null) return found.rawString()
+        }
+        CODE.find(text)?.let { return it.value }
+        // A short number (an emergency number, a taxi's 19191) isn't a valid one: taken only as one the region knows, never a date or a postcode
+        return DIGIT_RUN.findAll(text).filterNot { partOfDate(text, it.range) }.map { run -> run.value.filter { it.isDigit() } }.firstOrNull { digits ->
+            regions.any { where ->
+                try {
+                    shortNumbers.isValidShortNumberForRegion(util.parse(digits, where), where)
+                } catch (_: NumberParseException) {
+                    false
+                }
+            }
+        }.orEmpty()
+    }
+
+    /** Whether the digits at [range] of [text] are a part of a date, a time or a decimal: joined to more digits by `.`, `/` or `:` ("29.11.2026", "14:30"). */
+    private fun partOfDate(text: String, range: IntRange): Boolean {
+        fun joined(sign: Int, digit: Int) = text.getOrNull(sign)?.let { it in DATE_SIGNS } == true && text.getOrNull(digit)?.isDigit() == true
+        return joined(range.first - 1, range.first - 2) || joined(range.last + 1, range.last + 2)
+    }
+
+    private const val MAX_PASTE = 2_000
+    private val CODE = Regex("[*#][0-9*#]*[0-9][0-9*#]*#")
+    private val DIGIT_RUN = Regex("[0-9][0-9 -]*[0-9]")
+    private const val DATE_SIGNS = "./:"
+    private val shortNumbers: ShortNumberInfo by lazy { ShortNumberInfo.getInstance() }
+
+    /** Signs a number written alone may have besides digits. */
+    private const val PLAIN_NUMBER = "+-().,;*#/"
+
+    /** [number] split where what is dialed after a pause or wait begins (the first `,` or `;`): "+48 22 123 45 67,,12" is "+48 22 123 45 67" and ",,12". */
+    fun splitPostDial(number: String): Pair<String, String> {
+        val at = number.indexOfFirst { it == ',' || it == ';' }
+        return if (at < 0) number to "" else number.substring(0, at).trimEnd() to number.substring(at)
+    }
+
+    /** The trunk prefix national numbers start with in the country of calling code [countryCode] ("0" for 44 and 49, "1" for 1; none for 48), from libphonenumber's data. */
+    fun trunkPrefix(countryCode: String): String? = trunks.getOrPut(countryCode) {
+        val region = countryCode.toIntOrNull()?.let(util::getRegionCodeForCountryCode)?.takeIf { it != UNKNOWN_REGION }
+        region?.let { util.getNddPrefixForRegion(it, true) }.orEmpty()
+    }.ifEmpty { null }
+
+    private val trunks = ConcurrentHashMap<String, String>()
+
+    /** A valid number: its E.164, its country code, and whether it was written without its code (the country it is read in only guessed). */
+    data class Valid(val e164: String, val code: Int, val national: Boolean)
+
+    /**
+     * [number] when it is a valid number where the app reads it ([regionOf]: [region], else the phone's own region for a number valid
+     * only there); null otherwise (also for a short number, which isn't one). At most two readings.
+     */
+    fun validNumber(number: String, region: String): Valid? {
+        val first = region.uppercase(Locale.ROOT)
+        fun read(where: String) = try {
+            util.parseAndKeepRawInput(number, where).takeIf(util::isValidNumber)
+        } catch (_: NumberParseException) {
+            null
+        }
+        val parsed = read(first) ?: homeRegion?.uppercase(Locale.ROOT)?.takeIf { it.length == 2 && it != first && !number.trimStart().startsWith('+') }?.let(::read) ?: return null
+        val national = parsed.countryCodeSource == Phonenumber.PhoneNumber.CountryCodeSource.FROM_DEFAULT_COUNTRY
+        return Valid(util.format(parsed, PhoneNumberUtil.PhoneNumberFormat.E164), parsed.countryCode, national)
     }
 
     /**

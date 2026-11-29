@@ -49,7 +49,8 @@ class MainActivity : ComponentActivity() {
         val tab = when (intent.action) {
             Intent.ACTION_DIAL, Intent.ACTION_VIEW -> {
                 if (intent.data?.scheme == PhoneAccount.SCHEME_TEL) {
-                    val number = intent.data?.schemeSpecificPart.orEmpty()
+                    // A `#` written as it is (tel:*100#, not %23) is the address's fragment to the parser: put back, so a code stays a code
+                    val number = intent.data?.let { uri -> uri.schemeSpecificPart.orEmpty() + (uri.fragment?.let { "#$it" } ?: "") }.orEmpty()
                     (application as DialerApplication).keypadNumber.update { NumberInput.ofTelUri(number) }
                     Tab.KEYPAD
                 } else if (intent.action == Intent.ACTION_DIAL) {

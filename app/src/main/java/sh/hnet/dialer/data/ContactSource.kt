@@ -259,6 +259,16 @@ class ContactSource(private val context: Context) {
      */
     private fun photoAddress(uri: String?, fileId: String?, photoId: String?): String? = uri?.let { "$it#${fileId.orEmpty()}.${photoId.orEmpty()}" }
 
+    /** The region numbers' keys read national numbers in ([sh.hnet.dialer.model.PhoneBook.region]): the SIM's country, which roaming doesn't change, else [region]. */
+    fun keyRegion(): String {
+        val sim = try {
+            context.getSystemService(TelephonyManager::class.java)?.simCountryIso.orEmpty()
+        } catch (_: UnsupportedOperationException) {
+            ""
+        }
+        return sim.uppercase(Locale.ROOT).ifEmpty { region() }
+    }
+
     /** The phone's region for numbers without a country code (as Contacts): the network's country, else the app's language's. */
     fun region(): String {
         val network = try {
@@ -271,5 +281,5 @@ class ContactSource(private val context: Context) {
     }
 
     /** A number as the lists and the page show it (as Contacts); as stored when it can't be formatted. */
-    fun displayNumber(number: String, region: String = region()): String = PhoneNumberUtils.formatNumber(number, region) ?: number
+    fun displayNumber(number: String, region: String = region()): String = formatDialable(number, region)
 }

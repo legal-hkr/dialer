@@ -73,7 +73,10 @@ object ScreeningRecords {
         val byKey = records.groupBy { it.key }
         // Every call and record of one caller within the margin, nearest pairs first; each call and each record taken once
         val pairs = calls.withIndex().filter { it.value.kind in NOTED }.flatMap { (index, call) ->
-            byKey[call.numberKey].orEmpty().mapNotNull { record ->
+            // A record kept before keys were E.164 (by the last nine digits) still finds its call
+            val own = PhoneBook.keysOf(call.number)
+            val records = byKey[call.numberKey].orEmpty() + if (own.loose != call.numberKey) byKey[own.loose].orEmpty() else emptyList()
+            records.mapNotNull { record ->
                 val apart = kotlin.math.abs(record.time - call.date)
                 if (apart <= MATCH_MS) Triple(index, record, apart) else null
             }

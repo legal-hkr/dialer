@@ -15,7 +15,7 @@ class CallStatsTest {
 
     // Anna has two numbers, Ben is starred, everything else is unknown
     private val owners = mapOf("601111111" to NumberOwner(1, false), "221111111" to NumberOwner(1, false), "602222222" to NumberOwner(2, true))
-    private val owner: (String) -> NumberOwner? = { owners[PhoneBook.numberKey(it)] }
+    private val owner: (String) -> NumberOwner? = { owners[PhoneBook.keysOf(it).loose] }
 
     @Test
     fun countsConnectedCallsOfTheLast30DaysPerContactStarredLeftOut() {
@@ -30,7 +30,7 @@ class CallStatsTest {
         assertEquals(listOf(1L, null), frequent.map { it.contactId })
         assertEquals(listOf(3, 2), frequent.map { it.count })
         // Anna's most called number is the one to call
-        assertEquals("601111111", PhoneBook.numberKey(frequent.first().number))
+        assertEquals("601111111", PhoneBook.keysOf(frequent.first().number).loose)
     }
 
     @Test
@@ -50,7 +50,7 @@ class CallStatsTest {
     @Test
     fun unknownNumbersOnceNewestFirstAndFoundByDigits() {
         val calls = listOf(call("700 000 001", daysAgo = 1), call("601111111", daysAgo = 2), call("700000001", daysAgo = 3), call("700000002", daysAgo = 4), call("", presentation = Presentation.RESTRICTED))
-        val numbers = CallStats.unknownNumbers(calls) { owners.containsKey(PhoneBook.numberKey(it)) }
+        val numbers = CallStats.unknownNumbers(calls) { owners.containsKey(PhoneBook.keysOf(it).loose) }
         assertEquals(listOf("700 000 001", "700000002"), numbers.map { it.number })
         val found = CallStats.findNumbers(numbers, "0001", "48")
         assertEquals(listOf("700 000 001"), found.map { it.entry.number })
