@@ -6,6 +6,28 @@ package sh.hnet.dialer.model
  */
 data class RttMessage(val remote: Boolean, val text: String, val done: Boolean, val order: Long)
 
+/** A bubble's place in its group of one side's messages in a row: the group's corners are drawn from it (as Messages, its SPEC §4.1). */
+enum class GroupPosition {
+    SINGLE, FIRST, MIDDLE, LAST;
+
+    val startsGroup: Boolean get() = this == SINGLE || this == FIRST
+    val endsGroup: Boolean get() = this == SINGLE || this == LAST
+
+    companion object {
+        /** The positions of [messages] in order: one side's messages in a row make a group (a call is one sitting, no time between them counts). */
+        fun of(messages: List<RttMessage>): List<GroupPosition> = messages.indices.map { index ->
+            val joinsPrevious = index > 0 && messages[index - 1].remote == messages[index].remote
+            val joinedByNext = index < messages.lastIndex && messages[index + 1].remote == messages[index].remote
+            when {
+                joinsPrevious && joinedByNext -> MIDDLE
+                joinsPrevious -> LAST
+                joinedByNext -> FIRST
+                else -> SINGLE
+            }
+        }
+    }
+}
+
 /**
  * An RTT conversation as the screen shows it (LOGIKA §20.3), kept in memory for the call only (D15):
  * the messages by when they began, and [draft] – our message being typed, sent as typed ([flush]).

@@ -1,7 +1,9 @@
 package sh.hnet.dialer.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RttTranscriptTest {
@@ -96,5 +98,25 @@ class RttTranscriptTest {
         assertEquals(listOf("<$long", "<last|"), t.texts())
         val endless = RttTranscript().received("y".repeat(RttTranscript.MAX_CHARS + 5))
         assertEquals(RttTranscript.MAX_CHARS, endless.messages.single().text.length)
+    }
+
+    @Test
+    fun `one side's messages in a row make a group`() {
+        fun m(remote: Boolean, order: Long) = RttMessage(remote, "x", done = true, order = order)
+        val messages = listOf(m(true, 0), m(true, 1), m(true, 2), m(false, 3), m(true, 4), m(false, 5), m(false, 6))
+        assertEquals(
+            listOf(GroupPosition.FIRST, GroupPosition.MIDDLE, GroupPosition.LAST, GroupPosition.SINGLE, GroupPosition.SINGLE, GroupPosition.FIRST, GroupPosition.LAST),
+            GroupPosition.of(messages),
+        )
+        assertEquals(emptyList<GroupPosition>(), GroupPosition.of(emptyList()))
+    }
+
+    @Test
+    fun `one to three emoji are shown large`() {
+        assertTrue(Emoji.onlyEmoji("\uD83D\uDE00"))
+        assertTrue(Emoji.onlyEmoji(" \uD83D\uDE00 \uD83D\uDC4D "))
+        assertFalse(Emoji.onlyEmoji("\uD83D\uDE00\uD83D\uDE00\uD83D\uDE00\uD83D\uDE00"))
+        assertFalse(Emoji.onlyEmoji("ok \uD83D\uDE00"))
+        assertFalse(Emoji.onlyEmoji(""))
     }
 }

@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -52,6 +52,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -63,15 +64,21 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import sh.hnet.dialer.R
 import sh.hnet.dialer.calls.CallStore
 import sh.hnet.dialer.calls.Caller
 import sh.hnet.dialer.model.AudioState
+import sh.hnet.dialer.model.Emoji
+import sh.hnet.dialer.model.GroupPosition
 import sh.hnet.dialer.model.InCallLayout
 import sh.hnet.dialer.model.RttMessage
 import sh.hnet.dialer.model.RttTranscript
@@ -103,7 +110,8 @@ internal fun RttScreen(layout: InCallLayout, caller: Caller, transcript: RttTran
     LaunchedEffect(shown.lastOrNull()?.order) {
         val added = (shown.size - counted).coerceAtLeast(1)
         counted = shown.size
-        if (list.firstVisibleItemIndex <= added) list.scrollToItem(0)
+        // (index 0 is the space under the newest bubble)
+        if (list.firstVisibleItemIndex <= added + 1) list.animateScrollToItem(0)
     }
     val enter = {
         if (store.enterRtt(call.id)) field = TextFieldValue("")
@@ -119,17 +127,14 @@ internal fun RttScreen(layout: InCallLayout, caller: Caller, transcript: RttTran
             Marks(call)
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val bubble = maxWidth * 0.8f
+            // As Messages' conversation (its SPEC §4.1): 75 % of the width, at most 480 dp; one side's messages in a row a group
+            val bubble = min(maxWidth * 0.75f, 480.dp)
+            val positions = GroupPosition.of(shown)
             // Newest at the bottom, where the field is; the list stays there as text comes
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                state = list,
-                reverseLayout = true,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            ) {
-                items(shown.asReversed(), key = { it.order }) { message ->
-                    Bubble(message, bubble)
+            LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true) {
+                item(key = "end", contentType = "end") { Spacer(Modifier.size(12.dp)) }
+                items(shown.indices.reversed().toList(), key = { shown[it].order }, contentType = { "bubble" }) { index ->
+                    BubbleRow(shown[index], positions[index], bubble, Modifier.animateItem())
                 }
             }
         }
@@ -165,19 +170,38 @@ internal fun RttScreen(layout: InCallLayout, caller: Caller, transcript: RttTran
     }
 }
 
-/** One message (SPEC §15): the other side's on the left, ours on the right; the other side's being typed ends in a blinking cursor. */
+/** The outer corners of a bubble, and the ones between bubbles of a group on the sender's side (as Messages). */
+private val OUTER = 20.dp
+private val INNER = 6.dp
+
+/**
+ * One message (SPEC §15), as Messages draws a message (its SPEC §4.1): the other side's on the left,
+ * ours on the right, a group's bubbles close together with tight corners on the sender's side, one to
+ * three emoji large without a bubble. The other side's message being typed ends in a blinking cursor.
+ */
 @Composable
-private fun Bubble(message: RttMessage, max: Dp) {
-    val remote = message.remote
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (remote) Arrangement.Start else Arrangement.End) {
+private fun BubbleRow(message: RttMessage, position: GroupPosition, max: Dp, modifier: Modifier = Modifier) {
+    val own = !message.remote
+    Column(
+        horizontalAlignment = if (own) Alignment.End else Alignment.Start,
+        modifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (position.startsGroup) 12.dp else 2.dp),
+    ) {
+        val live = message.remote && !message.done
+        if (!live && Emoji.onlyEmoji(message.text)) {
+            Text(message.text.trim(), fontSize = 40.sp, lineHeight = 48.sp)
+            return@Column
+        }
+        val colors = MaterialTheme.colorScheme
+        val shape = bubbleShape(own, position)
         Surface(
-            color = if (remote) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = if (remote) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer,
-            shape = if (remote) RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp) else RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp),
+            shape = shape,
+            color = if (own) colors.primaryContainer else colors.surfaceContainerHigh,
+            contentColor = if (own) colors.onPrimaryContainer else colors.onSurface,
             modifier = Modifier.widthIn(max = max),
         ) {
-            val style = MaterialTheme.typography.bodyLarge
-            if (remote && !message.done) {
+            val style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Simple, hyphens = Hyphens.None)
+            val padding = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+            if (live) {
                 // The cursor after the last character, blinking in the drawing alone: the text isn't laid out again for it
                 var on by remember { mutableStateOf(true) }
                 LaunchedEffect(Unit) {
@@ -187,12 +211,12 @@ private fun Bubble(message: RttMessage, max: Dp) {
                     }
                 }
                 var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
-                val cursor = MaterialTheme.colorScheme.primary
+                val cursor = colors.primary
                 Text(
                     message.text,
                     style = style,
                     onTextLayout = { laid = it },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).drawWithContent {
+                    modifier = padding.drawWithContent {
                         drawContent()
                         val layout = laid ?: return@drawWithContent
                         val at = layout.getCursorRect(layout.layoutInput.text.length)
@@ -200,9 +224,20 @@ private fun Bubble(message: RttMessage, max: Dp) {
                     },
                 )
             } else {
-                Text(message.text, style = style, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                Text(message.text, style = style, modifier = padding)
             }
         }
+    }
+}
+
+/** The bubble's corners: 20 dp outside, 6 dp on the sender's side where it touches the group's other bubbles (as Messages). */
+private fun bubbleShape(own: Boolean, position: GroupPosition): Shape {
+    val above = if (position == GroupPosition.MIDDLE || position == GroupPosition.LAST) INNER else OUTER
+    val below = if (position == GroupPosition.FIRST || position == GroupPosition.MIDDLE) INNER else OUTER
+    return if (own) {
+        RoundedCornerShape(topStart = OUTER, topEnd = above, bottomEnd = below, bottomStart = OUTER)
+    } else {
+        RoundedCornerShape(topStart = above, topEnd = OUTER, bottomEnd = OUTER, bottomStart = below)
     }
 }
 
