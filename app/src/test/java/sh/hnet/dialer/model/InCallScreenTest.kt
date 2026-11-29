@@ -287,4 +287,35 @@ class InCallScreenTest {
         val held = call(CallPhase.HOLDING, id = 1)
         assertTrue(layout(held, managed.copy(canMerge = true)).tiles.any { it.tile == Tile.PARTICIPANTS })
     }
+
+    @Test
+    fun rttTileOnlyWhereTheCallCanBecomeRtt() {
+        // Orange: no upgrade, no tile (LOGIKA D17)
+        assertNull(layout(call(CallPhase.ACTIVE)).tile(Tile.RTT))
+        val can = call(CallPhase.ACTIVE).copy(rttUpgrade = true)
+        assertEquals(listOf(Tile.MUTE, Tile.KEYPAD, Tile.AUDIO, Tile.HOLD, Tile.ADD_CALL, Tile.RTT), layout(can).tiles.map { it.tile })
+        assertEquals(TileState(Tile.RTT, enabled = true, checked = false), layout(can).tile(Tile.RTT))
+        // Asked: on, waiting for the other side
+        assertEquals(TileState(Tile.RTT, enabled = false, checked = true), layout(can.copy(rttRequested = true)).tile(Tile.RTT))
+        // Held: there, but not now
+        assertFalse(layout(can.copy(phase = CallPhase.HOLDING)).tile(Tile.RTT)!!.enabled)
+        // Two calls: Swap and Merge take the grid
+        assertNull(layout(call(CallPhase.HOLDING, id = 2), can).tile(Tile.RTT))
+    }
+
+    @Test
+    fun rttConversationOnlyForAnRttCallGoingOn() {
+        val rtt = call(CallPhase.ACTIVE).copy(rtt = true)
+        assertTrue(layout(rtt).showsRtt)
+        // Beside a held call, and an emergency call
+        assertTrue(layout(call(CallPhase.HOLDING, id = 2), rtt).showsRtt)
+        assertTrue(layout(rtt.copy(emergency = true)).showsRtt)
+        // Not a plain call, not while dialing, held or ended
+        assertFalse(layout(call(CallPhase.ACTIVE)).showsRtt)
+        assertFalse(layout(rtt.copy(phase = CallPhase.DIALING)).showsRtt)
+        assertFalse(layout(rtt.copy(phase = CallPhase.HOLDING)).showsRtt)
+        assertFalse(layout(rtt.copy(phase = CallPhase.DISCONNECTED)).showsRtt)
+        // Not a conference
+        assertFalse(layout(rtt.copy(conference = true)).showsRtt)
+    }
 }

@@ -129,6 +129,8 @@ internal fun IncomingScreen(layout: InCallLayout, caller: Caller, silenced: Bool
                 )
             }
             if (call.forwarded) Forwarded(call, region, Modifier.padding(top = 12.dp))
+            // A call that is RTT from the start (SPEC §12.1): its mark alone
+            if (call.rtt) Mark(null, stringResource(R.string.label_feature_rtt), Modifier.padding(top = 12.dp))
         }
         Spacer(Modifier.weight(1f))
         if (call.canRespondViaText) {

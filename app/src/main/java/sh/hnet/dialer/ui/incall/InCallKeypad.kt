@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,10 +52,10 @@ import sh.hnet.dialer.ui.keypad.DialPad
  * and the control panel turned keypad – the keys (each a DTMF tone while held; the system plays its
  * own local tone by its settings), End where it was, Hide and Speaker beside it. [sent] are the tones
  * of the whole call (kept while the keypad is hidden); [morph] carries the parts shared with the call
- * screen.
+ * screen; [banner] a card about the call under its row.
  */
 @Composable
-fun InCallKeypad(layout: InCallLayout, caller: Caller, audio: AudioState, sent: String, onSent: (Char) -> Unit, onHide: () -> Unit, store: CallStore, morph: Morph?) {
+fun InCallKeypad(layout: InCallLayout, caller: Caller, audio: AudioState, sent: String, onSent: (Char) -> Unit, onHide: () -> Unit, store: CallStore, morph: Morph?, banner: @Composable ColumnScope.() -> Unit = {}) {
     val call = layout.call
     // The call a tone was started on and not yet stopped: stopped on that very call on release, whatever the screen shows meanwhile
     // (a call ringing in while a key is held), and when the keypad goes away under a held key
@@ -72,6 +73,8 @@ fun InCallKeypad(layout: InCallLayout, caller: Caller, audio: AudioState, sent: 
             }
             Marks(call)
         }
+        // A card over the call (the other side's ask for RTT): the keypad stays under the fingers
+        banner()
         Spacer(Modifier.weight(1f))
         Text(
             sent.toCharArray().joinToString(" "),

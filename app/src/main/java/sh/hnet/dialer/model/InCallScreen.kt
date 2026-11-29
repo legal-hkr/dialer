@@ -2,8 +2,8 @@ package sh.hnet.dialer.model
 
 import java.util.Locale
 
-/** The in-call screen's tiles (SPEC §4.3, §14.2, §14.3), in the grid's order. RTT comes with stage 6. */
-enum class Tile { MUTE, KEYPAD, AUDIO, HOLD, ADD_CALL, SWAP, MERGE, PARTICIPANTS }
+/** The in-call screen's tiles (SPEC §4.3, §14.2, §14.3, §15), in the grid's order. */
+enum class Tile { MUTE, KEYPAD, AUDIO, HOLD, ADD_CALL, SWAP, MERGE, PARTICIPANTS, RTT }
 
 /** A shown tile: whether it works now and whether it is on. A tile the call never offers isn't in the list at all. */
 data class TileState(val tile: Tile, val enabled: Boolean, val checked: Boolean)
@@ -55,7 +55,15 @@ data class InCallLayout(
     val held: CallModel? = null,
     val participants: List<CallModel> = emptyList(),
     val sizes: Map<Long, Int> = emptyMap(),
-)
+) {
+    /**
+     * The call's RTT conversation takes the screen (LOGIKA §20.2): an RTT call going on – alone, beside
+     * a held call (its row stays above), or an emergency call; not while it is dialing, held or ending,
+     * not a conference, and not the board of an emergency call no screen shows.
+     */
+    val showsRtt: Boolean
+        get() = call.rtt && call.phase == CallPhase.ACTIVE && (layout == Layout.CALL || layout == Layout.EMERGENCY) && call.id != InCallScreen.NO_SCREEN_ID
+}
 
 object InCallScreen {
     /** A normal end shows "Ended" this long before the screen closes (SPEC §13.3). */
@@ -196,6 +204,8 @@ object InCallScreen {
         // A conference (§14.3): Add call becomes Participants
         // A conference whose participants aren't known (no event package) keeps Add call
         list += if (manageable(call, hasParticipants)) TileState(Tile.PARTICIPANTS, enabled = connected, checked = false) else TileState(Tile.ADD_CALL, enabled = connected && canAddCall, checked = false)
+        // RTT (§15, LOGIKA §20.2): where the call can become RTT (not on Orange); on while our ask waits for the other side
+        if (call.rttUpgrade) list += TileState(Tile.RTT, enabled = call.phase == CallPhase.ACTIVE && !call.rttRequested, checked = call.rttRequested)
         return list
     }
 

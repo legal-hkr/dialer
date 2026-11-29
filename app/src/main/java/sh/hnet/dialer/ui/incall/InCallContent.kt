@@ -47,6 +47,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -94,6 +97,7 @@ import sh.hnet.dialer.model.InCallScreen
 import sh.hnet.dialer.model.Layout
 import sh.hnet.dialer.model.ListSettings
 import sh.hnet.dialer.model.Presentation
+import sh.hnet.dialer.model.RttTranscript
 import sh.hnet.dialer.model.SimChoice
 import sh.hnet.dialer.model.StateLine
 import sh.hnet.dialer.model.Tile
@@ -118,6 +122,7 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
     val app = context.applicationContext as DialerApplication
     val store = app.calls
     val snapshot by store.state.collectAsStateWithLifecycle()
+    val rtt by store.rtt.collectAsStateWithLifecycle()
     val book by app.contactBook.state.collectAsStateWithLifecycle()
     val settings by app.preferences.listSettings.collectAsStateWithLifecycle(ListSettings())
     val orphan by app.noScreen.orphan.collectAsStateWithLifecycle()
@@ -151,7 +156,12 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
     // The system asked for the keypad (onBringToForeground with the dialpad)
     // The keypad belongs to a call going on (one call or an emergency call; never the board, whose call is out of reach)
     val keypadFits = (layout.layout == Layout.CALL || layout.layout == Layout.CONFERENCE || layout.layout == Layout.EMERGENCY) && call.id != InCallScreen.NO_SCREEN_ID
-    LaunchedEffect(keypadRequests) { if (keypadRequests > 0 && keypadFits) keypad = true }
+    // (not over an RTT conversation, which has no keypad)
+    LaunchedEffect(keypadRequests) { if (keypadRequests > 0 && keypadFits && !layout.showsRtt) keypad = true }
+    // Our ask for RTT turned down or unanswered (LOGIKA §20.2): said once, above the call's controls
+    val snackbars = remember { SnackbarHostState() }
+    val unavailable = stringResource(R.string.msg_rtt_unavailable)
+    LaunchedEffect(Unit) { store.rttFailed.collect { snackbars.showSnackbar(unavailable) } }
     // Touched since the call failed: the card stays (a touch during the call doesn't count)
     var touched by rememberSaveable(call.id, layout.layout) { mutableStateOf(false) }
     // Done with an ended call: the app's snackbar told about a failure that closed by itself; the screen closes unless another call has taken it over
@@ -169,7 +179,7 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
         done(layout.layout == Layout.FAILED)
     }
     // Back hides the keypad, not the call (SPEC §13.5); on an ended call it closes at once (closed by the user: no snackbar, SPEC §10.3)
-    BackHandler(enabled = keypad && keypadFits) { keypad = false }
+    BackHandler(enabled = keypad && keypadFits && !layout.showsRtt) { keypad = false }
     BackHandler(enabled = !keypad && layout.finishAfterMs != null) { done(false) }
     // The conference's participants (SPEC §14.3)
     if (participantsOpen && layout.layout == Layout.CONFERENCE && call.live) {
@@ -231,11 +241,14 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                 // so is the ringing screen as its call is answered or declined here (owner, 29 Nov 2026). Any other change of face is at once
                 val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
                 val kind = when {
+                    layout.showsRtt -> FaceKind.RTT
                     keypad && keypadFits -> FaceKind.KEYPAD
                     layout.layout == Layout.INCOMING -> FaceKind.INCOMING
                     layout.layout == Layout.WAITING && goingCaller != null -> FaceKind.WAITING
                     else -> FaceKind.CALL
                 }
+                // RTT takes the keypad's place: back to voice, the call's own face comes back, not a keypad left open
+                LaunchedEffect(kind) { if (kind == FaceKind.RTT) keypad = false }
                 val face = Face(kind, layout, caller, goingCaller)
                 val faces = updateTransition(face.key, label = "in-call face")
                 val pose = remember { RingingPose() }
@@ -270,6 +283,20 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                                     onHide = { keypad = false },
                                     store = store,
                                     morph = morph,
+                                    banner = {
+                                        RttRequest(shown.layout, shown.caller, store)
+                                        RttSnackbars(snackbars, Modifier.align(Alignment.CenterHorizontally))
+                                    },
+                                )
+                                shown.kind == FaceKind.RTT -> RttScreen(
+                                    shown.layout,
+                                    shown.caller,
+                                    rtt[ringing.id] ?: RttTranscript(),
+                                    snapshot.audio,
+                                    snapshot.muted,
+                                    store,
+                                    morph,
+                                    held = { if (held != null && heldCaller != null) HeldRow(held, heldCaller) { store.swap(call.id, held.id) } },
                                 )
                                 shown.kind == FaceKind.INCOMING -> IncomingScreen(
                                     shown.layout,
@@ -313,6 +340,7 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                                 else -> Column(Modifier.fillMaxSize()) {
                                     // Two calls (SPEC §14.2): the held one in its row over the call going on
                                     if (held != null && heldCaller != null) HeldRow(held, heldCaller) { store.swap(call.id, held.id) }
+                                    RttRequest(layout, caller, store)
                                     when {
                                         call.id == InCallScreen.NO_SCREEN_ID -> EmergencyHero(layout, Modifier.weight(1f)) { NoScreenNotice() }
                                         layout.layout == Layout.EMERGENCY -> EmergencyHero(layout, Modifier.weight(1f))
@@ -320,6 +348,8 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                                         // Smaller with a held call above it, to fit (SPEC §14.2)
                                         else -> Hero(layout, caller, Modifier.weight(1f), morph, avatar = if (held != null) 120.dp else 144.dp)
                                     }
+                                    // Above the controls, never over End
+                                    RttSnackbars(snackbars, Modifier.align(Alignment.CenterHorizontally))
                                     when (layout.layout) {
                                         Layout.FAILED -> FailedPanel(call, onClose = { done(false) }, onCallAgain = {
                                             // With the SIM the failed call used; the card stays until the new call takes the screen over
@@ -335,6 +365,28 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
             }
         }
     }
+}
+
+/** The in-call screen's snackbars (our ask for RTT turned down), as the app's: the family's shape and margins. */
+@Composable
+private fun RttSnackbars(state: SnackbarHostState, modifier: Modifier = Modifier) {
+    SnackbarHost(state, modifier) { data -> Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp)) }
+}
+
+/**
+ * The other side asks for RTT (SPEC §15): the card over the call (and its keypad), which go on working;
+ * a call going on and an emergency call (an emergency centre may ask), not a conference.
+ */
+@Composable
+private fun RttRequest(layout: InCallLayout, caller: Caller, store: CallStore) {
+    val call = layout.call
+    if (call.rttRequest == null || (layout.layout != Layout.CALL && layout.layout != Layout.EMERGENCY)) return
+    RttRequestCard(
+        caller.name,
+        onDecline = { store.answerRtt(call.id, false) },
+        onAccept = { store.answerRtt(call.id, true) },
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+    )
 }
 
 /** Add call (SPEC §13.4): the app's Keypad over the call; on the lock screen only after unlocking. */
@@ -486,20 +538,21 @@ internal fun runningSeconds(since: Long): Long {
     return if (since > 0) (now - since) / 1000 else 0
 }
 
-/** The marks (SPEC §13.2): Wi-Fi calling and HD; VoLTE is the norm and not shown. RTT comes with stage 6. */
+/** The marks (SPEC §13.2, §15): Wi-Fi calling, HD and RTT while it goes on; VoLTE is the norm and not shown. */
 @Composable
 internal fun Marks(call: CallModel, modifier: Modifier = Modifier) {
-    if (!call.wifi && !call.hd) return
+    if (!call.wifi && !call.hd && !call.rtt) return
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (call.wifi) Mark(R.drawable.ic_wifi_calling, stringResource(R.string.label_mark_wifi))
         if (call.hd) Mark(null, stringResource(R.string.label_mark_hd))
+        if (call.rtt) Mark(null, stringResource(R.string.label_feature_rtt))
     }
 }
 
 @Composable
-private fun Mark(icon: Int?, text: String) {
+internal fun Mark(icon: Int?, text: String, modifier: Modifier = Modifier) {
     Row(
-        Modifier.height(24.dp).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp),
+        modifier.height(24.dp).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

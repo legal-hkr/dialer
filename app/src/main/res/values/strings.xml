@@ -404,4 +404,13 @@
     <string name="button_try_again">Try again</string>
     <string name="label_transcription">“%1$s”</string>
     <string name="msg_voicemail_failed">Couldn’t play the voicemail.</string>
+
+    <!-- RTT (stage 6, SPEC §25.15) -->
+    <string name="button_rtt" translatable="false">RTT</string>
+    <string name="title_rtt_request">%1$s wants to text (RTT)</string>
+    <string name="msg_rtt_request">Text appears as it’s typed. The voice call continues.</string>
+    <string name="button_accept">Accept</string>
+    <string name="content_description_back_to_voice">Back to voice</string>
+    <string name="hint_rtt">Type a message</string>
+    <string name="msg_rtt_unavailable">RTT isn’t available on this call.</string>
 </resources>

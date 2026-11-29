@@ -88,7 +88,7 @@ data class CallModel(
     val silencedByRule: Boolean = false,
     /** An RTT call: text goes both ways as it is typed (LOGIKA §20). */
     val rtt: Boolean = false,
-    /** RTT can be asked for in this call now (the RTT tile, LOGIKA §20.2). */
+    /** RTT can be asked for in this call (the RTT tile, LOGIKA §20.2; it works while the call goes on). */
     val rttUpgrade: Boolean = false,
     /** Our ask for RTT waits for the other side's answer. */
     val rttRequested: Boolean = false,

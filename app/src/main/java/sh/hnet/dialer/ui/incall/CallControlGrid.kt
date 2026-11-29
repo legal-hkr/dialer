@@ -96,6 +96,7 @@ fun CallControlGrid(layout: InCallLayout, audio: AudioState, muted: Boolean, sto
                                     Tile.SWAP -> ControlTile(tile, R.drawable.ic_swap_calls, stringResource(R.string.button_swap), tileModifier) { layout.held?.let { store.swap(call.id, it.id) } }
                                     Tile.MERGE -> ControlTile(tile, R.drawable.ic_call_merge, stringResource(R.string.button_merge), tileModifier) { store.merge(call.id) }
                                     Tile.PARTICIPANTS -> ControlTile(tile, R.drawable.ic_groups, stringResource(R.string.button_participants), tileModifier) { onParticipants() }
+                                    Tile.RTT -> ControlTile(tile, R.drawable.ic_rtt, stringResource(R.string.button_rtt), tileModifier) { store.askRtt(call.id) }
                                 }
                             }
                         }
@@ -202,14 +203,14 @@ internal fun routeName(route: AudioRoute): String = when (route.type) {
 
 /** End (SPEC §4.3): a pill in `error`, a little squarer while pressed. */
 @Composable
-internal fun EndButton(enabled: Boolean, width: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun EndButton(enabled: Boolean, width: Dp, modifier: Modifier = Modifier, height: Dp = 72.dp, onClick: () -> Unit) {
     val label = stringResource(R.string.content_description_end_call)
     Button(
         onClick = onClick,
         enabled = enabled,
         shapes = ButtonDefaults.shapes(shape = CircleShape, pressedShape = RoundedCornerShape(24.dp)),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-        modifier = modifier.width(width).height(72.dp).semantics { contentDescription = label },
+        modifier = modifier.width(width).height(height).semantics { contentDescription = label },
     ) {
         Icon(painterResource(R.drawable.ic_call_end_filled), contentDescription = null, modifier = Modifier.size(32.dp))
     }

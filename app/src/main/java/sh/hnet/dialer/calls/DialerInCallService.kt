@@ -63,8 +63,8 @@ class DialerInCallService : InCallService() {
                 // The screen's calls, not a conference's participants
                 val call = InCallScreen.primary(snapshot.live.filter { !it.participant })
                 // The screen goes dark at the ear while the sound is in the earpiece and the call is being placed or under way
-                // (not while it waits for its SIM: the "Call with" sheet is in the hand)
-                val atEar = call != null && call.simChoices == null && call.phase in setOf(CallPhase.CONNECTING, CallPhase.DIALING, CallPhase.ACTIVE) && snapshot.audio.current?.type == RouteType.EARPIECE
+                // (not while it waits for its SIM: the "Call with" sheet is in the hand; nor while an RTT call goes on: its conversation is typed in the hand)
+                val atEar = call != null && call.simChoices == null && !(call.rtt && call.phase == CallPhase.ACTIVE) && call.phase in setOf(CallPhase.CONNECTING, CallPhase.DIALING, CallPhase.ACTIVE) && snapshot.audio.current?.type == RouteType.EARPIECE
                 proximity(atEar)
                 // Only what the notification shows: the system drops updates past five a second, so nothing else may cause one
                 call?.let {

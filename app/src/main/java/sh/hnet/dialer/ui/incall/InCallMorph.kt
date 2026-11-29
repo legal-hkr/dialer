@@ -57,8 +57,8 @@ class RingingPose {
     var breath by mutableFloatStateOf(1f)
 }
 
-/** What the screen shows: the call, its keypad, a call ringing alone or one ringing beside a call going on. */
-internal enum class FaceKind { CALL, KEYPAD, INCOMING, WAITING }
+/** What the screen shows: the call, its keypad, its RTT conversation, a call ringing alone or one ringing beside a call going on. */
+internal enum class FaceKind { CALL, KEYPAD, RTT, INCOMING, WAITING }
 
 /** Which face: the call and its keypad are one each whatever their call ([id] 0); a ringing face is its call's. */
 internal data class FaceKey(val kind: FaceKind, val id: Long) {
@@ -67,15 +67,18 @@ internal data class FaceKey(val kind: FaceKind, val id: Long) {
     companion object {
         /**
          * [to] is [call], the call the ringing face [from] rang for, answered or declined on that face
-         * ([handled]): going on, or ended – the same screen either way. Answered elsewhere (the
+         * ([handled]): going on (an RTT call: its conversation), or ended – the same screen either way. Answered elsewhere (the
          * notification, a headset) or ended by the caller, the screen changes at once.
          */
         fun follows(from: FaceKey, to: FaceKey, call: CallModel, handled: Long?): Boolean =
-            to.kind == FaceKind.CALL && from.ringing && from.id == call.id && from.id == handled
+            (to.kind == FaceKind.CALL || to.kind == FaceKind.RTT) && from.ringing && from.id == call.id && from.id == handled
 
-        /** Whether the change from [from] to [to] is shown as it happens: answered or declined here, or the keypad; any other is at once. */
+        /** Whether the change from [from] to [to] is shown as it happens: answered or declined here, the keypad, or RTT; any other is at once. */
         fun moves(from: FaceKey, to: FaceKey, call: CallModel, handled: Long?): Boolean = follows(from, to, call, handled) ||
-            (from.kind == FaceKind.CALL && to.kind == FaceKind.KEYPAD) || (from.kind == FaceKind.KEYPAD && to.kind == FaceKind.CALL)
+            (from.kind in OWN_FACES && to.kind in OWN_FACES)
+
+        /** The faces of one call going on, which turn into each other: the call, its keypad, its RTT conversation. */
+        private val OWN_FACES = setOf(FaceKind.CALL, FaceKind.KEYPAD, FaceKind.RTT)
     }
 }
 

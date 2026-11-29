@@ -397,4 +397,12 @@
     <string name="button_try_again">Spróbuj ponownie</string>
     <string name="label_transcription">„%1$s”</string>
     <string name="msg_voicemail_failed">Nie udało się odtworzyć wiadomości głosowej.</string>
+
+    <!-- RTT (etap 6, SPEC §25.15) -->
+    <string name="title_rtt_request">%1$s chce pisać (RTT)</string>
+    <string name="msg_rtt_request">Tekst jest widoczny na bieżąco, w trakcie pisania. Rozmowa głosowa nadal trwa.</string>
+    <string name="button_accept">Przyjmij</string>
+    <string name="content_description_back_to_voice">Wróć do głosu</string>
+    <string name="hint_rtt">Napisz wiadomość</string>
+    <string name="msg_rtt_unavailable">RTT nie jest dostępne w tej rozmowie.</string>
 </resources>

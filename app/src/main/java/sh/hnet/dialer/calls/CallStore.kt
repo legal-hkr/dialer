@@ -297,7 +297,6 @@ class CallStore(private val app: DialerApplication) {
         main.removeCallbacksAndMessages(rttAskToken(id))
         rttAsked.remove(id)
         rttRequests.remove(id)
-        rttAccounts.remove(id)
         rttAskTokens.remove(id)
         if (id in _rtt.value) _rtt.value -= id
         silenced.remove(id)
@@ -336,6 +335,8 @@ class CallStore(private val app: DialerApplication) {
         voicemailCalls.remove(id)
         declinedWithMessage.remove(id)
         conferenceSince.remove(id)
+        // Kept while the ended call shows: its grid doesn't change in its last moments
+        rttAccounts.remove(id)
         plainCalls.remove(id)
         provisionalSince.remove(id)
         if (ended.remove(id) == null) return false
@@ -500,8 +501,8 @@ class CallStore(private val app: DialerApplication) {
             canHangUpParticipant = details.can(Call.Details.CAPABILITY_DISCONNECT_FROM_CONFERENCE),
             canAddParticipant = details.can(Call.Details.CAPABILITY_ADD_PARTICIPANT),
             rtt = rtt,
-            // Only a plain call going on can ask for RTT (not a conference, its participant or an emergency call)
-            rttUpgrade = phase == CallPhase.ACTIVE && !rtt && !conference && parent == null && emergency[id] != true && account.upgrade,
+            // Only a plain call can ask for RTT (not a conference, its participant or an emergency call); the tile works while it goes on
+            rttUpgrade = !rtt && !conference && parent == null && emergency[id] != true && account.upgrade,
             rttRequested = id in rttAsked,
             rttRequest = if (phase == CallPhase.ACTIVE && !rtt) rttRequests[id] else null,
             rttDowngrade = account.toVoice,
@@ -629,12 +630,13 @@ class CallStore(private val app: DialerApplication) {
         flushRtt(id)
     }
 
-    /** Enter: our message ends (only while RTT is on: the line end must reach the other side). */
-    fun enterRtt(id: Long) {
-        if (id !in rttStreams) return
-        val (next, out) = _rtt.value[id]?.entered() ?: return
+    /** Enter: our message ends (only while RTT is on: the line end must reach the other side); whether it did. */
+    fun enterRtt(id: Long): Boolean {
+        if (id !in rttStreams) return false
+        val (next, out) = _rtt.value[id]?.entered() ?: return false
         _rtt.value += id to next
         sendRtt(id, out)
+        return true
     }
 
     private fun flushRtt(id: Long) {
