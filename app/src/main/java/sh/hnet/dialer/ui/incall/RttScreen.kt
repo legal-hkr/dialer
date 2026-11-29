@@ -165,7 +165,7 @@ internal fun RttScreen(layout: InCallLayout, caller: Caller, transcript: RttTran
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { enter() }),
             maxLines = 4,
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).focusRequester(focus),
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp).focusRequester(focus),
         )
     }
 }
