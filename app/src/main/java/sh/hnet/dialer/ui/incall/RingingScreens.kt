@@ -259,7 +259,7 @@ private fun GoingLine(call: CallModel) {
 
 /**
  * The caller on SoftBurst (SPEC §4.4): the shape turns once in about 20 s and breathes (1.00–1.04)
- * while the call rings; a ring of the surface's color sets the avatar off. Silenced by a volume key,
+ * while the call rings, the avatar straight on it. Silenced by a volume key,
  * it stops where it is – the only sign of it on the screen. Still when animations are off.
  */
 @Composable
@@ -293,9 +293,7 @@ private fun RingingHero(call: CallModel, caller: Caller, silenced: Boolean, burs
                 .clip(MaterialShapes.SoftBurst.toShape())
                 .background(MaterialTheme.colorScheme.primaryContainer),
         )
-        Box(Modifier.size(avatar + 12.dp).background(MaterialTheme.colorScheme.surface, CircleShape), contentAlignment = Alignment.Center) {
-            CallerAvatar(call, caller, avatar)
-        }
+        CallerAvatar(call, caller, avatar)
     }
 }
 

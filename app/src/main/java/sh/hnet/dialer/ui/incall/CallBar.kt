@@ -38,7 +38,8 @@ import sh.hnet.dialer.model.InCallScreen
 /**
  * The call bar (SPEC §3.4, board 10): while a call exists, over the navigation bar on every
  * destination – the caller, "In call, 02:14" or "On hold", and End. A tap goes back to the in-call
- * screen. Nothing without a call. An emergency call no screen shows (LOGIKA D7) has it too, as the way
+ * screen. Nothing without a call, nor for a call only ringing: its notification pops up over the app and
+ * says more, and one a rule silenced is meant to stay out of sight (its icon in the status bar is enough). An emergency call no screen shows (LOGIKA D7) has it too, as the way
  * back to its board, with End off: nothing in the app can end it.
  */
 @Composable
@@ -50,8 +51,8 @@ fun CallBar(modifier: Modifier = Modifier) {
     val orphan by app.noScreen.orphan.collectAsStateWithLifecycle()
     // The screen's calls, not a conference's participants
     val live = snapshot.live.filter { !it.participant }
-    // The call going on: a call ringing beside it pops up on its own and must not take End over (SPEC §14.1)
-    val call = InCallScreen.primary(live.filter { it.phase != CallPhase.RINGING }) ?: InCallScreen.primary(live)
+    // The call going on: a ringing call has its notification, and beside a call it must not take End over (SPEC §14.1)
+    val call = InCallScreen.primary(live.filter { it.phase != CallPhase.RINGING })
         ?: orphan?.let { InCallScreen.noScreen(it.since, it.number).call } ?: return
     val board = call.id == InCallScreen.NO_SCREEN_ID
     val region = remember { app.contactSource.region() }
@@ -61,7 +62,6 @@ fun CallBar(modifier: Modifier = Modifier) {
     val state = when (call.phase) {
         CallPhase.HOLDING -> stringResource(R.string.label_call_bar_on_hold)
         CallPhase.ACTIVE -> stringResource(R.string.label_call_bar, InCallScreen.time(runningSeconds(call.connectedAt)))
-        CallPhase.RINGING -> stringResource(R.string.label_incoming_call)
         CallPhase.DISCONNECTING -> stringResource(R.string.label_state_ending)
         else -> stringResource(R.string.label_state_dialing)
     }
