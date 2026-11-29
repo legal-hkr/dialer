@@ -2,8 +2,10 @@ package sh.hnet.dialer.calls
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.OutcomeReceiver
 import android.os.SystemClock
@@ -18,9 +20,13 @@ import android.telecom.PhoneAccountSuggestion
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import android.telephony.CarrierConfigManager
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.compose.runtime.mutableStateMapOf
+import java.io.IOException
 import java.util.IdentityHashMap
+import java.util.concurrent.Executors
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +38,7 @@ import sh.hnet.dialer.model.CallPhase
 import sh.hnet.dialer.model.EndReason
 import sh.hnet.dialer.model.Presentation
 import sh.hnet.dialer.model.RouteType
+import sh.hnet.dialer.model.RttTranscript
 import sh.hnet.dialer.model.SimAccount
 import sh.hnet.dialer.phone.SimAccounts
 
@@ -115,7 +122,68 @@ class CallStore(private val app: DialerApplication) {
             waitingTones[id] = remainingPostDialSequence
             publish()
         }
+
+        // RTT (LOGIKA §20): on or off, the other side asking for it, our ask turned down
+        override fun onRttStatusChanged(call: Call, enabled: Boolean, rttCall: Call.RttCall?) {
+            val id = ids[call] ?: return
+            if (rttAsked.remove(id)) main.removeCallbacksAndMessages(rttAskToken(id))
+            if (enabled) rttRequests.remove(id)
+            changed(call)
+        }
+
+        override fun onRttRequest(call: Call, id: Int) {
+            val key = ids[call] ?: return
+            rttRequests[key] = id
+            publish()
+        }
+
+        // Only an ask of ours: Telecom passes on any failure the network reports (also of a call started with RTT)
+        override fun onRttInitiationFailure(call: Call, reason: Int) {
+            val id = ids[call] ?: return
+            if (!rttAsked.remove(id)) return
+            main.removeCallbacksAndMessages(rttAskToken(id))
+            rttFailed.tryEmit(id)
+            publish()
+        }
     }
+
+    /** RTT conversations of the calls, in memory for the call only (LOGIKA §20.4, D15). */
+    private val _rtt = MutableStateFlow<Map<Long, RttTranscript>>(emptyMap())
+    val rtt: StateFlow<Map<Long, RttTranscript>> = _rtt.asStateFlow()
+
+    /** A call whose RTT our ask didn't bring (the screen says so, LOGIKA §20.2). */
+    val rttFailed = MutableSharedFlow<Long>(extraBufferCapacity = 4)
+
+    /** Our asks for RTT waiting for the other side. */
+    private val rttAsked = HashSet<Long>()
+
+    /** The other side's asks for RTT, by call: Telecom's id to answer with. */
+    private val rttRequests = HashMap<Long, Int>()
+
+    /** What each call's account allows of RTT, read as the call changes (Telephony changes it with the network). */
+    private val rttAccounts = HashMap<Long, RttAccount>()
+
+    /** [upgrade]: RTT can be asked for; [toVoice]: Back to voice; read for [handle] in [state] (read again when either changes). */
+    private data class RttAccount(val handle: PhoneAccountHandle? = null, val state: Int = -1, val upgrade: Boolean = false, val toVoice: Boolean = false)
+
+    /** The RTT stream each RTT call is read from (a new one each time RTT starts again), with its reader. */
+    private val rttStreams = HashMap<Long, RttReader>()
+
+    /**
+     * Reads one RTT stream: polled on [rttReading], never a blocking `read` – the framework closes the
+     * stream on the main thread when RTT stops, and a read blocked on it would hold that close (an ANR;
+     * AOSP's dialer polls too). [on] off: the stream is done with.
+     */
+    private class RttReader(val stream: Call.RttCall) {
+        @Volatile
+        var on = true
+    }
+
+    /** Where the RTT streams are polled. */
+    private val rttReading by lazy { Handler(HandlerThread("rtt-read").apply { start() }.looper) }
+
+    /** Writes to the RTT streams, in order and off the main thread (a pipe may block). */
+    private val rttWriter = Executors.newSingleThreadExecutor()
 
     private val waitingTones = HashMap<Long, String>()
 
@@ -205,6 +273,7 @@ class CallStore(private val app: DialerApplication) {
         val outgoing = call.details.callDirection == Call.Details.DIRECTION_OUTGOING
         emergency[id] = outgoing && !number.isNullOrBlank() && app.calling.isEmergency(number)
         call.registerCallback(callback, main)
+        syncRtt(id, call)
         // The binding hears only changes of it, from Telecom's starting "yes": read, never assumed
         service?.let { canAddCall = it.canAddCall() }
         selectAccountIfAsked(call)
@@ -223,6 +292,14 @@ class CallStore(private val app: DialerApplication) {
         call.unregisterCallback(callback)
         live.remove(id)
         waitingTones.remove(id)
+        // The conversation ends with the call: nothing of it is kept (D15)
+        rttStreams.remove(id)?.on = false
+        main.removeCallbacksAndMessages(rttAskToken(id))
+        rttAsked.remove(id)
+        rttRequests.remove(id)
+        rttAccounts.remove(id)
+        rttAskTokens.remove(id)
+        if (id in _rtt.value) _rtt.value -= id
         silenced.remove(id)
         answerPending()
         merging.remove(id)
@@ -304,6 +381,7 @@ class CallStore(private val app: DialerApplication) {
         selectAccountIfAsked(call)
         // The SIM it went out with, also when chosen on the sheet after it was added (Call again uses it)
         call.details.accountHandle?.let { accounts[id] = it }
+        syncRtt(id, call)
         if (call.details.state != Call.STATE_RINGING && call.details.state != Call.STATE_SIMULATED_RINGING) silenced.remove(id)
         answerPending()
         publish()
@@ -386,6 +464,8 @@ class CallStore(private val app: DialerApplication) {
         // The network's forwarding history, last hop last; an empty list when it didn't say from where
         val forwardedFrom = details.extras?.getStringArrayList(Connection.EXTRA_LAST_FORWARDED_NUMBER)?.asReversed()
         if (details.handle?.scheme == PhoneAccount.SCHEME_VOICEMAIL) voicemailCalls += id
+        val rtt = details.hasProperty(Call.Details.PROPERTY_RTT)
+        val account = rttAccount(id, call)
         return CallModel(
             id = id,
             voicemail = id in voicemailCalls,
@@ -419,7 +499,161 @@ class CallStore(private val app: DialerApplication) {
             canSeparate = details.can(Call.Details.CAPABILITY_SEPARATE_FROM_CONFERENCE),
             canHangUpParticipant = details.can(Call.Details.CAPABILITY_DISCONNECT_FROM_CONFERENCE),
             canAddParticipant = details.can(Call.Details.CAPABILITY_ADD_PARTICIPANT),
+            rtt = rtt,
+            // Only a plain call going on can ask for RTT (not a conference, its participant or an emergency call)
+            rttUpgrade = phase == CallPhase.ACTIVE && !rtt && !conference && parent == null && emergency[id] != true && account.upgrade,
+            rttRequested = id in rttAsked,
+            rttRequest = if (phase == CallPhase.ACTIVE && !rtt) rttRequests[id] else null,
+            rttDowngrade = account.toVoice,
         )
+    }
+
+    /**
+     * What the call's account allows of RTT (LOGIKA §20.2), read again only when its account or state
+     * changes (Telephony changes an account's RTT with the network; binder calls stay off most updates):
+     * asking for RTT in a call going on needs the account's RTT and, on a SIM, its carrier's upgrade
+     * (Orange: none); an account without a SIM (the debug build's test account) has only its own word.
+     */
+    private fun rttAccount(id: Long, call: Call): RttAccount {
+        // A call removed (its last word read once more): nothing kept, nothing asked
+        if (id !in live) return rttAccounts[id] ?: RttAccount()
+        val handle = call.details.accountHandle
+        val state = call.details.state
+        rttAccounts[id]?.takeIf { it.handle == handle && it.state == state }?.let { return it }
+        val read = rttAccountOf(handle).copy(handle = handle, state = state)
+        rttAccounts[id] = read
+        return read
+    }
+
+    private fun rttAccountOf(handle: PhoneAccountHandle?): RttAccount {
+        handle ?: return RttAccount()
+        return try {
+            val account = app.getSystemService(TelecomManager::class.java)?.getPhoneAccount(handle) ?: return RttAccount()
+            val rtt = account.hasCapabilities(PhoneAccount.CAPABILITY_RTT)
+            // The account says whether RTT may go back to voice from Android 17; before, its carrier does
+            val toVoice = if (Build.VERSION.SDK_INT >= 37) account.hasCapabilities(PhoneAccount.CAPABILITY_CHANGE_RTT_CALL_TO_AUDIO_CALL) else rtt && carrierAllowsRtt(handle, CarrierConfigManager.KEY_RTT_DOWNGRADE_SUPPORTED_BOOL)
+            RttAccount(upgrade = rtt && carrierAllowsRtt(handle, CarrierConfigManager.KEY_RTT_UPGRADE_SUPPORTED_BOOL), toVoice = toVoice)
+        } catch (_: RuntimeException) {
+            // No telephony, or a SIM's account without the phone numbers permission: no RTT
+            RttAccount()
+        }
+    }
+
+    /** Whether the carrier of [handle]'s SIM allows [key] (`KEY_RTT_UPGRADE_SUPPORTED_BOOL`, `KEY_RTT_DOWNGRADE_SUPPORTED_BOOL`); an account without a SIM: yes. */
+    private fun carrierAllowsRtt(handle: PhoneAccountHandle, key: String): Boolean {
+        // Read with the Phone permissions (the dialer role brings them); without them it can't be told: no
+        if (app.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return false
+        val subId = app.getSystemService(TelephonyManager::class.java)?.getSubscriptionId(handle) ?: return false
+        if (subId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) return true
+        return app.getSystemService(CarrierConfigManager::class.java)?.getConfigForSubId(subId, key)?.getBoolean(key, false) == true
+    }
+
+    /**
+     * Follows [id]'s RTT: a new stream is read (and our message being typed goes out whole on it); when
+     * RTT stops, the conversation ends its open messages and stays, for RTT coming back in the same call.
+     * Asks either way end once the call isn't going on or is RTT.
+     */
+    private fun syncRtt(id: Long, call: Call) {
+        val stream = if (call.isRttActive) call.rttCall else null
+        if (stream != null || call.details.state != Call.STATE_ACTIVE) {
+            rttRequests.remove(id)
+            if (rttAsked.remove(id)) main.removeCallbacksAndMessages(rttAskToken(id))
+        }
+        if (stream == null) {
+            rttStreams.remove(id)?.let { reader ->
+                reader.on = false
+                _rtt.value[id]?.let { _rtt.value += id to it.closed() }
+            }
+            return
+        }
+        if (rttStreams[id]?.stream === stream) return
+        rttStreams.remove(id)?.on = false
+        val reader = RttReader(stream)
+        rttStreams[id] = reader
+        _rtt.value += id to (_rtt.value[id] ?: RttTranscript())
+        flushRtt(id)
+        rttReading.post(object : Runnable {
+            override fun run() {
+                if (!reader.on) return
+                val text = try {
+                    stream.readImmediately()
+                } catch (_: IOException) {
+                    // Closed: RTT or the call ended
+                    reader.on = false
+                    return
+                }
+                if (!text.isNullOrEmpty()) {
+                    main.post {
+                        // A stream RTT has since moved on from adds nothing
+                        if (rttStreams[id] === reader) _rtt.value[id]?.let { _rtt.value += id to it.received(text) }
+                    }
+                }
+                rttReading.postDelayed(this, RTT_POLL_MS)
+            }
+        })
+    }
+
+    /** The token of [id]'s pending ask timeout. */
+    private fun rttAskToken(id: Long): Any = rttAskTokens.getOrPut(id) { Any() }
+
+    private val rttAskTokens = HashMap<Long, Any>()
+
+    /** Asks the other side for RTT (the RTT tile); unanswered after a while, the ask counts as failed. */
+    fun askRtt(id: Long) {
+        val call = live[id] ?: return
+        if (!rttAsked.add(id)) return
+        call.sendRttRequest()
+        main.postDelayed({
+            if (rttAsked.remove(id)) {
+                rttFailed.tryEmit(id)
+                publish()
+            }
+        }, rttAskToken(id), RTT_ASK_MS)
+        publish()
+    }
+
+    /** Answers the other side's ask for RTT. */
+    fun answerRtt(id: Long, accept: Boolean) {
+        val request = rttRequests.remove(id) ?: return
+        live[id]?.respondToRttRequest(request, accept)
+        publish()
+    }
+
+    /** Back to voice: RTT ends, the call goes on. */
+    fun stopRtt(id: Long) = live[id]?.stopRtt()
+
+    /** Our message as its field now holds it: the change goes out at once (LOGIKA §20.3), while there is a stream. */
+    fun typeRtt(id: Long, text: String) {
+        val typed = _rtt.value[id]?.typed(text) ?: return
+        _rtt.value += id to typed
+        flushRtt(id)
+    }
+
+    /** Enter: our message ends (only while RTT is on: the line end must reach the other side). */
+    fun enterRtt(id: Long) {
+        if (id !in rttStreams) return
+        val (next, out) = _rtt.value[id]?.entered() ?: return
+        _rtt.value += id to next
+        sendRtt(id, out)
+    }
+
+    private fun flushRtt(id: Long) {
+        if (id !in rttStreams) return
+        val (next, out) = _rtt.value[id]?.flush() ?: return
+        _rtt.value += id to next
+        sendRtt(id, out)
+    }
+
+    private fun sendRtt(id: Long, text: String) {
+        if (text.isEmpty()) return
+        val stream = rttStreams[id]?.stream ?: return
+        rttWriter.execute {
+            try {
+                stream.write(text)
+            } catch (_: IOException) {
+                // The stream closed (RTT or the call ended): nothing more goes
+            }
+        }
     }
 
     /** Whether the carrier lets the HD mark show (SPEC §13.2: `KEY_DISPLAY_HD_AUDIO_PROPERTY_BOOL`); read once per account. */
@@ -619,5 +853,11 @@ class CallStore(private val app: DialerApplication) {
 
         /** How long the screen waits for a call placed again to arrive. */
         const val PLACING_MS = 3_000L
+
+        /** How often an RTT stream is read (AOSP's dialer: 200 ms). */
+        const val RTT_POLL_MS = 100L
+
+        /** How long our ask for RTT waits for the other side before it counts as failed. */
+        const val RTT_ASK_MS = 30_000L
     }
 }

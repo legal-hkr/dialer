@@ -86,6 +86,16 @@ data class CallModel(
     val voicemail: Boolean = false,
     /** Dialer's rules silenced it (LOGIKA §19.5): it rings without sound, only in the shade, never popping up. */
     val silencedByRule: Boolean = false,
+    /** An RTT call: text goes both ways as it is typed (LOGIKA §20). */
+    val rtt: Boolean = false,
+    /** RTT can be asked for in this call now (the RTT tile, LOGIKA §20.2). */
+    val rttUpgrade: Boolean = false,
+    /** Our ask for RTT waits for the other side's answer. */
+    val rttRequested: Boolean = false,
+    /** The other side asks for RTT: the id Telecom answers it by; null otherwise. */
+    val rttRequest: Int? = null,
+    /** An RTT call may go back to voice only (Back to voice). */
+    val rttDowngrade: Boolean = false,
 ) {
     val live: Boolean get() = phase != CallPhase.DISCONNECTED
 
