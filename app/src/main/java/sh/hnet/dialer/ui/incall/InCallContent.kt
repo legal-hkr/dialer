@@ -10,7 +10,12 @@ import android.content.Intent
 import android.telecom.TelecomManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -40,12 +45,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -59,8 +62,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -70,7 +75,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import sh.hnet.dialer.DialerApplication
@@ -137,6 +144,8 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
     val going = layout.other
     val goingCaller = remember(going?.number, going?.presentation, going?.conference, going?.let { layout.sizes[it.id] }, book) { going?.let(named) }
     var keypad by rememberSaveable(call.id) { mutableStateOf(false) }
+    // The ringing call answered or declined on this screen (the slider, the call waiting buttons, a message): only then does the ringing screen turn into its call's
+    var handled by remember { mutableStateOf<Long?>(null) }
     // The tones sent in each call, shown again when the keypad comes back (SPEC §13.5), also after another call rang in between
     val sentTones = store.sentTones
     // The system asked for the keypad (onBringToForeground with the dialpad)
@@ -191,6 +200,7 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
             call.quickResponses,
             onSend = { text ->
                 messaging = false
+                handled = call.id
                 store.declineWithMessage(call.id, text)
             },
             // Telecom loads a call's responses once: edited ones count from the next call, so the sheet closes
@@ -217,51 +227,106 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
     ) {
         CompositionLocalProvider(LocalAvatarColors provides settings.avatarColors) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                // The keypad is the call screen changing shape (owner, 26 Nov 2026): the panel and End stay, the caller folds into a row
+                // The keypad is the call screen changing shape (owner, 26 Nov 2026): the panel and End stay, the caller folds into a row;
+                // so is the ringing screen as its call is answered or declined here (owner, 29 Nov 2026). Any other change of face is at once
                 val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+                val kind = when {
+                    keypad && keypadFits -> FaceKind.KEYPAD
+                    layout.layout == Layout.INCOMING -> FaceKind.INCOMING
+                    layout.layout == Layout.WAITING && goingCaller != null -> FaceKind.WAITING
+                    else -> FaceKind.CALL
+                }
+                val face = Face(kind, layout, caller, goingCaller)
+                val faces = updateTransition(face.key, label = "in-call face")
+                val pose = remember { RingingPose() }
+                // Decided once as the face changes: the call the screen is about may still settle during the change (a call held as another is answered)
+                val moving = remember(faces.segment) { FaceKey.moves(faces.segment.initialState, faces.segment.targetState, call, handled) }
                 SharedTransitionLayout(Modifier.fillMaxSize().widthIn(max = 600.dp).statusBarsPadding().navigationBarsPadding()) {
-                    AnimatedContent(keypad && keypadFits, transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) }, label = "in-call keypad") { open ->
-                        val morph = Morph(this@SharedTransitionLayout, this@AnimatedContent)
+                    faces.AnimatedContent(
+                        transitionSpec = {
+                            if (moving) fadeIn(effects) togetherWith fadeOut(effects) else EnterTransition.None togetherWith ExitTransition.None
+                        },
+                    ) { key ->
+                        // A face shows what it last showed while it was the one shown: the ringing screen stays as it was while it turns into the call
+                        val hold = remember { FaceHold(face) }
+                        val current = key == faces.targetState
+                        if (current) hold.face = face
+                        val shown = hold.face
+                        val ringing = shown.layout.call
+                        // Leaving at once (declined, ended, another call): the face going away hands nothing over and isn't drawn
+                        val gone = !current && !moving
+                        val handed = remember { current && moving && faces.segment.initialState.ringing }
+                        val morph = if (gone) null else Morph(this@SharedTransitionLayout, this@AnimatedContent, ringing.id, handed, pose)
                         // Silenced by a volume key, or by Dialer's rules from the start: the screen doesn't move
-                        val silenced = call.id in snapshot.silenced || call.silencedByRule
-                        when {
-                            open -> InCallKeypad(layout, caller, snapshot.audio, sentTones[call.id].orEmpty(), onSent = { sentTones[call.id] = sentTones[call.id].orEmpty() + it }, onHide = { keypad = false }, store = store, morph = morph)
-                            layout.layout == Layout.INCOMING -> IncomingScreen(
-                                layout,
-                                caller,
-                                silenced,
-                                region,
-                                onAnswer = { store.answer(call.id) },
-                                onDecline = { store.decline(call.id) },
-                                onDeclineWithMessage = { messaging = true },
-                            )
-                            layout.layout == Layout.WAITING && goingCaller != null -> WaitingScreen(
-                                layout,
-                                caller,
-                                goingCaller,
-                                silenced,
-                                // Telecom holds the call going on as it answers
-                                onHoldAndAnswer = { store.answer(call.id) },
-                                onEndAndAnswer = { layout.other?.let { store.endAndAnswer(call.id, it.id) } },
-                                onDecline = { store.decline(call.id) },
-                                onDeclineWithMessage = { messaging = true },
-                            )
-                            else -> Column(Modifier.fillMaxSize()) {
-                                // Two calls (SPEC §14.2): the held one in its row over the call going on
-                                if (held != null && heldCaller != null) HeldRow(held, heldCaller) { store.swap(call.id, held.id) }
-                                when {
-                                    call.id == InCallScreen.NO_SCREEN_ID -> EmergencyHero(layout, Modifier.weight(1f)) { NoScreenNotice() }
-                                    layout.layout == Layout.EMERGENCY -> EmergencyHero(layout, Modifier.weight(1f))
-                                    layout.layout == Layout.CONFERENCE -> ConferenceHero(layout, participantCallers, Modifier.weight(1f))
-                                    // Smaller with a held call above it, to fit (SPEC §14.2)
-                                    else -> Hero(layout, caller, Modifier.weight(1f), morph, avatar = if (held != null) 120.dp else 144.dp)
-                                }
-                                when (layout.layout) {
-                                    Layout.FAILED -> FailedPanel(call, onClose = { done(false) }, onCallAgain = {
-                                        // With the SIM the failed call used; the card stays until the new call takes the screen over
-                                        if (!store.callAgain(call)) done(false)
-                                    })
-                                    else -> CallControlGrid(layout, snapshot.audio, snapshot.muted, store, onKeypad = { keypad = true }, onAddCall = { addCall(context) }, onParticipants = { participantsOpen = true }, morph = morph)
+                        val silenced = ringing.id in snapshot.silenced || ringing.silencedByRule
+                        Box(if (gone) Modifier.fillMaxSize().graphicsLayer { alpha = 0f } else Modifier.fillMaxSize()) {
+                            when {
+                                shown.kind == FaceKind.KEYPAD -> InCallKeypad(
+                                    shown.layout,
+                                    shown.caller,
+                                    snapshot.audio,
+                                    sentTones[ringing.id].orEmpty(),
+                                    onSent = { sentTones[ringing.id] = sentTones[ringing.id].orEmpty() + it },
+                                    onHide = { keypad = false },
+                                    store = store,
+                                    morph = morph,
+                                )
+                                shown.kind == FaceKind.INCOMING -> IncomingScreen(
+                                    shown.layout,
+                                    shown.caller,
+                                    silenced,
+                                    region,
+                                    morph,
+                                    onAnswer = {
+                                        handled = ringing.id
+                                        store.answer(ringing.id)
+                                    },
+                                    onDecline = {
+                                        handled = ringing.id
+                                        store.decline(ringing.id)
+                                    },
+                                    onDeclineWithMessage = { messaging = true },
+                                )
+                                shown.kind == FaceKind.WAITING && shown.going != null -> WaitingScreen(
+                                    shown.layout,
+                                    shown.caller,
+                                    shown.going,
+                                    silenced,
+                                    morph,
+                                    // Telecom holds the call going on as it answers
+                                    onHoldAndAnswer = {
+                                        handled = ringing.id
+                                        store.answer(ringing.id)
+                                    },
+                                    onEndAndAnswer = {
+                                        shown.layout.other?.let {
+                                            handled = ringing.id
+                                            store.endAndAnswer(ringing.id, it.id)
+                                        }
+                                    },
+                                    onDecline = {
+                                        handled = ringing.id
+                                        store.decline(ringing.id)
+                                    },
+                                    onDeclineWithMessage = { messaging = true },
+                                )
+                                else -> Column(Modifier.fillMaxSize()) {
+                                    // Two calls (SPEC §14.2): the held one in its row over the call going on
+                                    if (held != null && heldCaller != null) HeldRow(held, heldCaller) { store.swap(call.id, held.id) }
+                                    when {
+                                        call.id == InCallScreen.NO_SCREEN_ID -> EmergencyHero(layout, Modifier.weight(1f)) { NoScreenNotice() }
+                                        layout.layout == Layout.EMERGENCY -> EmergencyHero(layout, Modifier.weight(1f))
+                                        layout.layout == Layout.CONFERENCE -> ConferenceHero(layout, participantCallers, Modifier.weight(1f))
+                                        // Smaller with a held call above it, to fit (SPEC §14.2)
+                                        else -> Hero(layout, caller, Modifier.weight(1f), morph, avatar = if (held != null) 120.dp else 144.dp)
+                                    }
+                                    when (layout.layout) {
+                                        Layout.FAILED -> FailedPanel(call, onClose = { done(false) }, onCallAgain = {
+                                            // With the SIM the failed call used; the card stays until the new call takes the screen over
+                                            if (!store.callAgain(call)) done(false)
+                                        })
+                                        else -> CallControlGrid(layout, snapshot.audio, snapshot.muted, store, onKeypad = { keypad = true }, onAddCall = { addCall(context) }, onParticipants = { participantsOpen = true }, morph = morph)
+                                    }
                                 }
                             }
                         }
@@ -304,19 +369,56 @@ private fun unlockedThen(context: Context, open: () -> Unit) {
 
 /**
  * The caller (SPEC §13.1, §4.4): the avatar on Cookie12, the name, the type and number (or an unknown
- * number's place), the state line and the marks.
+ * number's place), the state line and the marks. Answered or declined on the ringing screen, the ringing SoftBurst
+ * becomes the Cookie12 where it stood: it stops turning, settles and takes the call's color.
  */
 @Composable
 private fun Hero(layout: InCallLayout, caller: Caller, modifier: Modifier, morph: Morph?, avatar: Dp = 144.dp) {
     val call = layout.call
+    val handed = morph?.handed == true
+    // The caller as the ringing face showed them is drawn whole on both while it moves; later changes (the keypad) crossfade as usual
+    val handing = morph?.handing == true
+    // The ringing shape's turn, ended on the nearest turn Cookie12 looks the same at (12 sides: every 30°)
+    val from = remember { if (handed) morph.pose.angle else 0f }
+    val to = remember { (from / 30f).roundToInt() * 30f }
+    val breath = remember { if (handed) morph.pose.breath else 1f }
+    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val progress = morph?.visibility?.transition?.animateFloat(transitionSpec = { spatial }, label = "hero shape") { state ->
+        if (state == EnterExitState.PreEnter && handed) 0f else 1f
+    }
+    val ringingColor = MaterialTheme.colorScheme.primaryContainer
+    val callColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val path = remember { HeroPath() }
     Column(modifier.fillMaxWidth().padding(top = 20.dp, start = 24.dp, end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(cookieFor(avatar)).clip(MaterialShapes.Cookie12Sided.toShape()).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-            Box(Modifier.morph(morph, MORPH_AVATAR, scale = true)) { CallerAvatar(call, caller, avatar) }
+        Box(Modifier.size(cookieFor(avatar)), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.matchParentSize().heroShape(morph).drawBehind {
+                    val at = progress?.value ?: 1f
+                    val shape = at.coerceIn(0f, 1f)
+                    drawHero(path.at(shape), lerp(from, to, at), lerp(breath, 1f, at), lerp(ringingColor, callColor, shape))
+                },
+            )
+            Box(Modifier.morph(morph, MORPH_AVATAR, scale = true, inside = true, fade = !handing)) { CallerAvatar(call, caller, avatar) }
         }
         Spacer(Modifier.height(16.dp))
-        Text(caller.name, style = MaterialTheme.typography.headlineLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.morph(morph, MORPH_NAME, scale = true))
+        Text(
+            caller.name,
+            style = MaterialTheme.typography.headlineLargeEmphasized,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.morph(morph, MORPH_NAME, scale = true, fade = !handing),
+        )
         caller.detail?.let {
-            Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.morph(morph, MORPH_DETAIL, scale = true, fade = !handing),
+            )
         }
         Spacer(Modifier.height(8.dp))
         StateText(layout.state, MaterialTheme.typography.titleLarge, modifier = Modifier.morph(morph, MORPH_STATE, scale = true))

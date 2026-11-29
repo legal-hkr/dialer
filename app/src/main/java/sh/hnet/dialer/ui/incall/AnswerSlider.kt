@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -65,10 +66,11 @@ private const val RETRY_MS = 3_000L
  * dragged right past 80 % it answers, left past 80 % it declines; let go earlier, it springs back. The
  * track takes the color of what will happen. A tap only nudges the handle both ways as a hint, so a
  * phone woken in a pocket answers nothing. Decline is always on the left, Answer on the right, in any
- * language. Answer and Decline are also custom accessibility actions.
+ * language. Answer and Decline are also custom accessibility actions. Answered or declined, the track grows into the
+ * call's control panel and the handle into its End ([morph]).
  */
 @Composable
-fun AnswerSlider(onAnswer: () -> Unit, onDecline: () -> Unit, modifier: Modifier = Modifier) {
+fun AnswerSlider(onAnswer: () -> Unit, onDecline: () -> Unit, modifier: Modifier = Modifier, morph: Morph? = null) {
     val answer by rememberUpdatedState(onAnswer)
     val decline by rememberUpdatedState(onDecline)
     val answerLabel = stringResource(R.string.button_answer)
@@ -126,7 +128,8 @@ fun AnswerSlider(onAnswer: () -> Unit, onDecline: () -> Unit, modifier: Modifier
                     }
                 }
 
-                Box(Modifier.matchParentSize().background(track, CircleShape))
+                // A pill at the track's height (88 dp); growing into the panel it keeps round corners close to the panel's own
+                Box(Modifier.matchParentSize().morph(morph, MORPH_PANEL, clip = PanelShape).background(track, RoundedCornerShape(44.dp)))
                 Box(Modifier.align(AbsoluteAlignment.CenterLeft).padding(start = 8.dp).size(72.dp), contentAlignment = Alignment.Center) {
                     Icon(painterResource(R.drawable.ic_call_end_filled), contentDescription = null, tint = colors.error, modifier = Modifier.size(32.dp))
                 }
@@ -137,6 +140,7 @@ fun AnswerSlider(onAnswer: () -> Unit, onDecline: () -> Unit, modifier: Modifier
                     Modifier
                         .align(Alignment.Center)
                         .offset { IntOffset(offset.value.roundToInt(), 0) }
+                        .morph(morph, MORPH_END, inside = true)
                         .size(72.dp)
                         .shadow(3.dp, CircleShape)
                         .background(handle, CircleShape)

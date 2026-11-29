@@ -62,6 +62,8 @@ internal const val MORPH_NAME = "name"
 internal const val MORPH_STATE = "state"
 internal const val MORPH_PANEL = "panel"
 internal const val MORPH_END = "end"
+internal const val MORPH_DETAIL = "detail"
+internal const val MORPH_SHAPE = "shape"
 
 /**
  * Custom component 3 of SPEC §4.3, `CallControlGrid`: the panel at the bottom (`surface-container`,
@@ -76,7 +78,7 @@ fun CallControlGrid(layout: InCallLayout, audio: AudioState, muted: Boolean, sto
         shape = PanelShape,
         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp).morph(morph, MORPH_PANEL, clip = PanelShape),
     ) {
-        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 20.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.settled(morph).padding(start = 14.dp, end = 14.dp, top = 20.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 // Three columns; a shorter row is centered, its tiles as wide as a full row's (SPEC §4.3)
                 val tileWidth = (maxWidth - 20.dp) / 3

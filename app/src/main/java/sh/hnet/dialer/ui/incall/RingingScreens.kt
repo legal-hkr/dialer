@@ -33,12 +33,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,11 +45,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -82,7 +80,7 @@ import sh.hnet.dialer.ui.components.ProblemCard
  * works without unlocking. Decline with a message (§12.3) above the slider, where Telecom can send one.
  */
 @Composable
-internal fun IncomingScreen(layout: InCallLayout, caller: Caller, silenced: Boolean, region: String, onAnswer: () -> Unit, onDecline: () -> Unit, onDeclineWithMessage: () -> Unit) {
+internal fun IncomingScreen(layout: InCallLayout, caller: Caller, silenced: Boolean, region: String, morph: Morph?, onAnswer: () -> Unit, onDecline: () -> Unit, onDeclineWithMessage: () -> Unit) {
     val call = layout.call
     val context = LocalContext.current
     val keyguard = context.getSystemService(KeyguardManager::class.java)
@@ -108,12 +106,27 @@ internal fun IncomingScreen(layout: InCallLayout, caller: Caller, silenced: Bool
             Text(stringResource(R.string.label_incoming_call), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(40.dp))
-        RingingHero(call, caller, silenced, burst = 208.dp, avatar = 144.dp)
+        RingingHero(call, caller, silenced, burst = 208.dp, avatar = 144.dp, morph)
         Spacer(Modifier.height(24.dp))
         Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(caller.name, style = MaterialTheme.typography.headlineLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Text(
+                caller.name,
+                style = MaterialTheme.typography.headlineLargeEmphasized,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.morph(morph, MORPH_NAME, scale = true, fade = false),
+            )
             caller.detail?.let {
-                Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.morph(morph, MORPH_DETAIL, scale = true, fade = false),
+                )
             }
             if (call.forwarded) Forwarded(call, region, Modifier.padding(top = 12.dp))
         }
@@ -125,7 +138,7 @@ internal fun IncomingScreen(layout: InCallLayout, caller: Caller, silenced: Bool
                 Text(stringResource(R.string.button_decline_with_message))
             }
         }
-        AnswerSlider(onAnswer, onDecline, Modifier.padding(bottom = 32.dp))
+        AnswerSlider(onAnswer, onDecline, Modifier.padding(bottom = 32.dp), morph)
     }
 }
 
@@ -155,6 +168,7 @@ internal fun WaitingScreen(
     caller: Caller,
     other: Caller,
     silenced: Boolean,
+    morph: Morph?,
     onHoldAndAnswer: () -> Unit,
     onEndAndAnswer: () -> Unit,
     onDecline: () -> Unit,
@@ -191,10 +205,17 @@ internal fun WaitingScreen(
             }
         }
         Spacer(Modifier.height(32.dp))
-        RingingHero(call, caller, silenced, burst = 176.dp, avatar = 120.dp)
+        RingingHero(call, caller, silenced, burst = 176.dp, avatar = 120.dp, morph)
         Spacer(Modifier.height(20.dp))
         Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(caller.name, style = MaterialTheme.typography.headlineLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Text(
+                caller.name,
+                style = MaterialTheme.typography.headlineLargeEmphasized,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.morph(morph, MORPH_NAME, scale = true, fade = false),
+            )
             Text(
                 caller.kind?.let { stringResource(R.string.label_call_waiting, it) } ?: stringResource(R.string.label_call_waiting_plain),
                 style = MaterialTheme.typography.bodyLarge,
@@ -259,11 +280,12 @@ private fun GoingLine(call: CallModel) {
 
 /**
  * The caller on SoftBurst (SPEC §4.4): the shape turns once in about 20 s and breathes (1.00–1.04)
- * while the call rings, the avatar straight on it. Silenced by a volume key,
- * it stops where it is – the only sign of it on the screen. Still when animations are off.
+ * while the call rings, the avatar straight on it. Silenced by a volume key, it stops where it is –
+ * the only sign of it on the screen. Still when animations are off. Answered, the call's face takes
+ * the shape over where it stands ([Morph.pose]).
  */
 @Composable
-private fun RingingHero(call: CallModel, caller: Caller, silenced: Boolean, burst: Dp, avatar: Dp) {
+private fun RingingHero(call: CallModel, caller: Caller, silenced: Boolean, burst: Dp, avatar: Dp, morph: Morph?) {
     val angle = remember { Animatable(0f) }
     val scale = remember { Animatable(1f) }
     LaunchedEffect(silenced) {
@@ -281,19 +303,19 @@ private fun RingingHero(call: CallModel, caller: Caller, silenced: Boolean, burs
             }
         }
     }
+    morph?.pose?.let { pose ->
+        LaunchedEffect(pose) {
+            snapshotFlow { angle.value to scale.value }.collect { (turn, breath) ->
+                pose.angle = turn % 360f
+                pose.breath = breath
+            }
+        }
+    }
+    val color = MaterialTheme.colorScheme.primaryContainer
+    val path = remember { HeroPath() }
     Box(Modifier.size(burst), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .matchParentSize()
-                .graphicsLayer {
-                    rotationZ = angle.value
-                    scaleX = scale.value
-                    scaleY = scale.value
-                }
-                .clip(MaterialShapes.SoftBurst.toShape())
-                .background(MaterialTheme.colorScheme.primaryContainer),
-        )
-        CallerAvatar(call, caller, avatar)
+        Box(Modifier.matchParentSize().heroShape(morph).drawBehind { drawHero(path.at(0f), angle.value, scale.value, color) })
+        Box(Modifier.morph(morph, MORPH_AVATAR, scale = true, inside = true, fade = false)) { CallerAvatar(call, caller, avatar) }
     }
 }
 
