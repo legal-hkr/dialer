@@ -86,7 +86,11 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
                 trySend(Unit)
             }
         }
-        context.contentResolver.registerContentObserver(Calls.CONTENT_URI, true, observer)
+        try {
+            context.contentResolver.registerContentObserver(Calls.CONTENT_URI, true, observer)
+        } catch (_: SecurityException) {
+            // Access taken away just now: the read that follows finds it so and says no access
+        }
         // Voicemails change in their own storage too (heard, deleted, a new one fetched by the carrier's app)
         try {
             context.contentResolver.registerContentObserver(VoicemailContract.Voicemails.CONTENT_URI, true, observer)

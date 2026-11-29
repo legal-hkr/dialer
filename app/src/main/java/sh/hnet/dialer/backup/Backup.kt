@@ -92,9 +92,9 @@ object Backup {
             // A byte order mark from an editor the file was saved again in isn't JSON's
             json.parseToJsonElement(text.removePrefix("\uFEFF")).jsonObject
         } catch (e: SerializationException) {
-            return BackupCheck.NotOurs(e.message ?: "Not JSON")
+            return BackupCheck.NotOurs(withoutInput(e.message) ?: "Not JSON")
         } catch (e: IllegalArgumentException) {
-            return BackupCheck.NotOurs(e.message ?: "Not a JSON object")
+            return BackupCheck.NotOurs(withoutInput(e.message) ?: "Not a JSON object")
         }
         if (root.string("format") != BackupFile.FORMAT) return BackupCheck.NotOurs("format: ${root.string("format") ?: "absent"}")
         // Not a number (an object, a list) is as good as absent; jsonPrimitive would throw on it
@@ -104,9 +104,9 @@ object Backup {
         return try {
             BackupCheck.Valid(json.decodeFromJsonElement(BackupFile.serializer(), root))
         } catch (e: SerializationException) {
-            BackupCheck.NotOurs(e.message ?: "Malformed backup")
+            BackupCheck.NotOurs(withoutInput(e.message) ?: "Malformed backup")
         } catch (e: IllegalArgumentException) {
-            BackupCheck.NotOurs(e.message ?: "Malformed backup")
+            BackupCheck.NotOurs(withoutInput(e.message) ?: "Malformed backup")
         }
     }
 
@@ -162,6 +162,11 @@ object Backup {
         "block" -> RuleAction.BLOCK
         else -> RuleAction.ALLOW
     }
+
+    /** A parser's message without what it quotes of the file (its "JSON input: …", a quoted literal with digits): the details are shown and copied, and the file holds numbers; key names and the parser's hints stay. */
+    private fun withoutInput(message: String?): String? = message?.substringBefore("JSON input:")?.replace(QUOTED, "'…'")?.trim()?.ifEmpty { null }
+
+    private val QUOTED = Regex("'[^']*[0-9][^']*'")
 
     private fun JsonObject.string(key: String): String? = try {
         this[key]?.jsonPrimitive?.contentOrNull

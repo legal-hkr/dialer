@@ -21,6 +21,9 @@ object ContactIntents {
         true
     } catch (_: ActivityNotFoundException) {
         false
+    } catch (_: SecurityException) {
+        // A contacts app whose page isn't open to others (not exported, a permission of its own): as if there were none
+        false
     }
 
     private fun lookupUri(lookupKey: String, id: Long): Uri = ContactsContract.Contacts.getLookupUri(id, lookupKey)

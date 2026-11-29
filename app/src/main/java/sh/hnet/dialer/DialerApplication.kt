@@ -3,6 +3,7 @@ package sh.hnet.dialer
 import android.app.Application
 import android.content.res.Configuration
 import android.content.res.Resources
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +22,7 @@ import sh.hnet.dialer.data.ContactBook
 import sh.hnet.dialer.data.ContactSource
 import sh.hnet.dialer.data.ScreeningJournal
 import sh.hnet.dialer.data.SimMemory
+import sh.hnet.dialer.data.UserUnlock
 import sh.hnet.dialer.data.VoicemailStatusSource
 import sh.hnet.dialer.model.BlockingRules
 import sh.hnet.dialer.model.NumberInput
@@ -32,10 +34,13 @@ import sh.hnet.dialer.phone.SimAccounts
 import sh.hnet.dialer.phone.VoicemailPlayback
 
 class DialerApplication : Application() {
-    /** Work that outlives a screen; lives as long as the process. */
-    val appScope = CoroutineScope(SupervisorJob())
+    /** Work that outlives a screen; lives as long as the process. A failure in one piece of it is that piece's alone: it never takes the process down, a call going on with it (as the call service's scope). */
+    val appScope = CoroutineScope(SupervisorJob() + CoroutineExceptionHandler { _, _ -> })
 
-    val preferences: Preferences by lazy { Preferences(this) }
+    /** Whether the phone was unlocked since it started: before, nothing the app stores is read (the in-call screen runs then too). */
+    val unlock: UserUnlock by lazy { UserUnlock(this) }
+
+    val preferences: Preferences by lazy { Preferences(this, unlock) }
 
     val contactSource: ContactSource by lazy { ContactSource(this) }
 
@@ -46,7 +51,7 @@ class DialerApplication : Application() {
     val blockingRules: StateFlow<BlockingRules?> by lazy { preferences.blockingRulesKept.stateIn(appScope, SharingStarted.Eagerly, null) }
 
     /** The contacts for every destination, read once (LOGIKA §7). */
-    val contactBook: ContactBook by lazy { ContactBook(contactSource, preferences, appScope) }
+    val contactBook: ContactBook by lazy { ContactBook(contactSource, preferences, appScope, unlock) }
 
     /** Placing calls and the phone's facts (emergency numbers, the voicemail number). */
     val calling: Calling by lazy { Calling(this) }
@@ -58,11 +63,11 @@ class DialerApplication : Application() {
     val history: CallHistory by lazy { CallHistory(this, appScope, screeningJournal.records) }
 
     /** The emergency pause and the rules' records (LOGIKA §19.4, §19.6). */
-    val screeningJournal: ScreeningJournal by lazy { ScreeningJournal(this, appScope) }
+    val screeningJournal: ScreeningJournal by lazy { ScreeningJournal(this, appScope, unlock) }
 
     /** The calling accounts (LOGIKA §3) and the SIM remembered per contact (§5). */
     val sims: SimAccounts by lazy { SimAccounts(this, appScope) }
-    val simMemory: SimMemory by lazy { SimMemory(this, appScope) }
+    val simMemory: SimMemory by lazy { SimMemory(this, appScope, unlock) }
 
     /** The app's one voicemail player, on the main thread (SPEC §17.3). */
     val voicemailPlayback: VoicemailPlayback by lazy { VoicemailPlayback(this, history, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
@@ -99,11 +104,14 @@ class DialerApplication : Application() {
         super.onConfigurationChanged(newConfig)
         // The phone's region setting may have changed, or the SIM (its country comes with a configuration change): the history's keys follow
         val home = systemRegion()
+        val homeChanged = home != PhoneNumbers.homeRegion
+        // Set first: the keys' region falls back to it
+        PhoneNumbers.homeRegion = home
         val keys = contactSource.keyRegion()
-        if (home != PhoneNumbers.homeRegion || keys != PhoneBook.region) {
-            PhoneNumbers.homeRegion = home
+        if (homeChanged || keys != PhoneBook.region) {
             PhoneBook.region = keys
-            history.rekey()
+            // Before the first unlock the history isn't read yet: it is read with the new keys once it is
+            if (unlock.isUnlocked()) history.rekey()
         }
     }
 

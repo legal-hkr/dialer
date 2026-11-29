@@ -89,7 +89,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
-import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -128,6 +127,7 @@ import sh.hnet.dialer.ui.components.ProblemCard
 import sh.hnet.dialer.ui.components.SwipeToRemove
 import sh.hnet.dialer.ui.components.TooltipIconButton
 import sh.hnet.dialer.ui.components.groupShapes
+import sh.hnet.dialer.ui.components.rememberToday
 import sh.hnet.dialer.ui.components.settingsRowColors
 import sh.hnet.dialer.ui.incall.CallerAvatar
 import sh.hnet.dialer.ui.people.Loading
@@ -160,16 +160,13 @@ fun RecentsScreen(
     val history = app.history
     val state by history.state.collectAsStateWithLifecycle()
     val access = rememberAccess()
-    // The day and the zone, read again on every return (past midnight, a new time zone)
-    var clock by remember { mutableStateOf(ZoneId.systemDefault() to LocalDate.now()) }
     // The role or the permission may have come or gone meanwhile (the wizard, the system's settings)
     LaunchedEffect(access.state.role) { history.refreshAccess() }
     LifecycleResumeEffect(Unit) {
         history.refreshAccess()
-        clock = ZoneId.systemDefault() to LocalDate.now()
         onPauseOrDispose { }
     }
-    val (zone, today) = clock
+    val (zone, today) = rememberToday()
     var selected by rememberSaveable { mutableStateOf(listOf<Long>()) }
     val selecting = selected.isNotEmpty()
     val notify by rememberUpdatedState(onSelecting)

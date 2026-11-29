@@ -29,6 +29,7 @@ import sh.hnet.dialer.model.ListSettings
 import sh.hnet.dialer.model.MatchKind
 import sh.hnet.dialer.model.PhoneBook
 import sh.hnet.dialer.model.PhoneEntry
+import sh.hnet.dialer.model.PhoneNumbers
 import sh.hnet.dialer.model.SearchField
 
 /**
@@ -269,7 +270,7 @@ class ContactSource(private val context: Context) {
         return sim.uppercase(Locale.ROOT).ifEmpty { region() }
     }
 
-    /** The phone's region for numbers without a country code (as Contacts): the network's country, else the app's language's. */
+    /** The phone's region for numbers without a country code (as Contacts): the network's country, else the phone's region setting, else the app's language's (a language alone, "pl", has none). */
     fun region(): String {
         val network = try {
             context.getSystemService(TelephonyManager::class.java)?.networkCountryIso.orEmpty()
@@ -277,7 +278,7 @@ class ContactSource(private val context: Context) {
             // A device without telephony
             ""
         }
-        return network.ifEmpty { Locale.getDefault().country }.uppercase(Locale.ROOT)
+        return network.ifEmpty { PhoneNumbers.homeRegion ?: Locale.getDefault().country }.uppercase(Locale.ROOT)
     }
 
     /** A number as the lists and the page show it (as Contacts); as stored when it can't be formatted. */

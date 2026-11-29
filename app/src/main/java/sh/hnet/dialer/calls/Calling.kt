@@ -145,6 +145,9 @@ class Calling(private val context: Context) {
     fun openVoicemailSettings(account: PhoneAccountHandle? = null): CallOutcome = open(voicemailSettings(account))
 
     companion object {
+        /** A SIP address, not a number (as the platform's own test): it has `@`, written or encoded. */
+        fun isSipAddress(number: String): Boolean = '@' in number || "%40" in number
+
         /**
          * Telephony's voicemail settings, for [account]'s SIM when given (Telephony's own extra, not
          * Telecom's), without its Notifications row: that is Telephony's channel, unused while this app
@@ -163,7 +166,7 @@ class Calling(private val context: Context) {
     fun placeWith(number: String, account: PhoneAccountHandle?): CallOutcome = try {
         val extras = Bundle()
         if (account != null) extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, account)
-        telecom.placeCall(Uri.fromParts(PhoneAccount.SCHEME_TEL, number, null), extras)
+        telecom.placeCall(callUri(number), extras)
         CallOutcome.PLACED
     } catch (_: SecurityException) {
         CallOutcome.NEEDS_PERMISSION
@@ -191,7 +194,10 @@ class Calling(private val context: Context) {
     private fun CallOutcome.sentAsCode() = if (this == CallOutcome.PLACED) CallOutcome.CODE_SENT else this
 
     @SuppressLint("MissingPermission")
-    private fun place(number: String, outcome: CallOutcome = CallOutcome.PLACED): CallOutcome = placeUri(Uri.fromParts(PhoneAccount.SCHEME_TEL, number, null), outcome)
+    private fun place(number: String, outcome: CallOutcome = CallOutcome.PLACED): CallOutcome = placeUri(callUri(number), outcome)
+
+    /** A number as Telecom takes it: a SIP address as `sip:`, the rest as `tel:`. */
+    private fun callUri(number: String): Uri = Uri.fromParts(if (isSipAddress(number)) PhoneAccount.SCHEME_SIP else PhoneAccount.SCHEME_TEL, number, null)
 
     @SuppressLint("MissingPermission")
     private fun placeUri(uri: Uri, outcome: CallOutcome): CallOutcome = try {
@@ -211,7 +217,7 @@ class Calling(private val context: Context) {
      */
     private fun anyDialer(number: String): CallOutcome {
         toSystemDialer(number).takeIf { it != CallOutcome.FAILED }?.let { return it }
-        val dial = Intent(Intent.ACTION_DIAL, Uri.fromParts(PhoneAccount.SCHEME_TEL, number, null))
+        val dial = Intent(Intent.ACTION_DIAL, callUri(number))
         // Each other phone app in turn, until one opens (one may refuse: a protected activity)
         return context.packageManager.queryIntentActivities(dial, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
             .filter { it.activityInfo.packageName != context.packageName }
@@ -222,7 +228,7 @@ class Calling(private val context: Context) {
     /** The preloaded phone app's keypad with [number]: where Telecom itself sends what this app may not call. */
     private fun toSystemDialer(number: String): CallOutcome {
         val system = telecom.systemDialerPackage?.takeIf { it != context.packageName } ?: return CallOutcome.FAILED
-        return open(Intent(Intent.ACTION_DIAL, Uri.fromParts(PhoneAccount.SCHEME_TEL, number, null)).setPackage(system))
+        return open(Intent(Intent.ACTION_DIAL, callUri(number)).setPackage(system))
     }
 
     /** The system's phone app's page in the system's settings, where it is enabled again (LOGIKA D6). */

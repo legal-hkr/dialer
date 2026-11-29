@@ -8,16 +8,19 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 import sh.hnet.dialer.model.RememberedSim
@@ -30,13 +33,28 @@ private val Context.simMemory by preferencesDataStore("sim_memory", corruptionHa
  * The SIM remembered for each contact (LOGIKA §5, SPEC §10.2): by the contact's lookup key, the
  * account's key with its slot and name. Data, not a setting: Restore defaults leaves it.
  */
-class SimMemory(private val context: Context, scope: CoroutineScope) {
+class SimMemory(private val context: Context, scope: CoroutineScope, unlock: UserUnlock) {
     private val flow: Flow<Map<String, RememberedSim>> = context.simMemory.data.map { prefs ->
         prefs.asMap().mapNotNull { (key, value) -> (value as? String)?.let { decode(key.name, it) } }.associateBy { it.lookupKey }
     }.distinctUntilChanged()
 
-    /** The memory as last read, kept for the whole process: a call reads it at once (null until the first read). */
-    val state: StateFlow<Map<String, RememberedSim>?> = flow.catch { emit(emptyMap()) }.stateIn(scope, SharingStarted.Eagerly, null)
+    /** Whether a read came through: until one does, a failing read counts as an empty memory (a call doesn't wait on it), then is tried again. */
+    @Volatile
+    private var read = false
+
+    /**
+     * The memory as last read, kept for the whole process: a call reads it at once (null until the first read); a failed read is tried again,
+     * as the settings are. Before the phone's first unlock it is empty, the file not read (UserUnlock).
+     */
+    val state: StateFlow<Map<String, RememberedSim>?> = unlock.gate(
+        flow.onEach { read = true }.retryWhen { cause, _ ->
+            if (cause is CancellationException) return@retryWhen false
+            if (!read) emit(emptyMap())
+            delay(RETRY_MS)
+            true
+        },
+        emptyMap(),
+    ).stateIn(scope, SharingStarted.Eagerly, null)
 
     /** Every entry, once read. */
     val all: Flow<Map<String, RememberedSim>> = state.filterNotNull()
@@ -53,8 +71,8 @@ class SimMemory(private val context: Context, scope: CoroutineScope) {
 
     /**
      * Matches the memory with the contacts read ([known] lookup keys): a key the contacts no longer have
-     * is looked up again (contacts joined give a new key, which the memory moves to); a contact that is
-     * gone loses its entry (LOGIKA §5).
+     * is looked up again (contacts joined give a new key, which the memory moves to). One not found stays:
+     * a deleted contact and one out of GrapheneOS's Contact Scopes look the same, and the scope may widen again.
      */
     suspend fun tidy(known: Set<String>) = withContext(Dispatchers.IO) {
         for (key in all.first().keys - known) {
@@ -67,7 +85,7 @@ class SimMemory(private val context: Context, scope: CoroutineScope) {
                 // Unreadable now (no access): left as it is
                 continue
             }
-            if (now == null) forget(key) else if (now != key) move(key, now)
+            if (now != null && now != key) move(key, now)
         }
     }
 
@@ -79,6 +97,8 @@ class SimMemory(private val context: Context, scope: CoroutineScope) {
     }
 
     internal companion object {
+        const val RETRY_MS = 1_000L
+
         /** Between the fields: a character no account key, slot or SIM name has. */
         const val SEPARATOR = '\u001F'
 

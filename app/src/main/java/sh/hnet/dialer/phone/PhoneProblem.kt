@@ -7,7 +7,7 @@ enum class SimCard { READY, ABSENT, LOCKED, OTHER }
  * What the phone can call through right now, from public signals only (LOGIKA §3, the `:diag` readings of 26 Nov 2026).
  *
  * @param inService The cellular network gives voice service
- * @param wifiCalling The carrier's tunnel over Wi-Fi is registered (the `wlan`/`iwlan` registration Wi-Fi calling uses); the IMS registration itself is not readable by apps
+ * @param wifiCalling The carrier offers Wi-Fi calling and its tunnel over Wi-Fi is registered (the `wlan`/`iwlan` registration Wi-Fi calling uses, there whenever Wi-Fi is the default network); the user's switch and the IMS registration are not readable by apps, so it means "may call over Wi-Fi"
  */
 data class PhoneSignals(val airplaneMode: Boolean, val sim: SimCard, val inService: Boolean, val wifiCalling: Boolean)
 

@@ -27,7 +27,7 @@
     <string name="title_about_license">Licencja</string>
     <string name="msg_license_english_only">Wiążący jest wyłącznie oryginalny tekst w języku angielskim.</string>
     <string name="title_about_source">Kod źródłowy</string>
-    <string name="msg_no_browser">Brak aplikacji, która otworzy ten link</string>
+    <string name="msg_no_browser">Brak aplikacji, która otworzy ten link.</string>
     <string name="whats_new_title">Co nowego</string>
     <string name="whats_new_badge">Nowe</string>
     <plurals name="whats_new_row_supporting">
@@ -60,7 +60,7 @@
     <string name="title_no_service">Brak sieci</string>
     <string name="msg_emergency_only">Dostępne są tylko połączenia alarmowe.</string>
     <string name="title_airplane_mode">Tryb samolotowy</string>
-    <string name="msg_airplane_wifi">Połączenia przez Wi-Fi są dostępne.</string>
+    <string name="msg_airplane_wifi">Dzwonienie nadal działa, jeśli włączone są połączenia przez Wi-Fi.</string>
     <string name="msg_airplane_off">Aby dzwonić, wyłącz tryb samolotowy.</string>
     <string name="title_no_sim">Brak karty SIM</string>
     <string name="title_sim_locked">Karta SIM zablokowana</string>

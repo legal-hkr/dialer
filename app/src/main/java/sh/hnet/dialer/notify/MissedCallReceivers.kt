@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.UserManager
 import android.telecom.TelecomManager
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
@@ -24,7 +25,10 @@ class MissedCallsReceiver : BroadcastReceiver() {
         val pending = goAsync()
         app.appScope.launch {
             try {
-                if (!app.history.hasAccess()) {
+                // Before the first unlock after a restart the history and the app's files are locked away: Telecom's word only, and it says it again once unlocked
+                if (!context.getSystemService(UserManager::class.java).isUserUnlocked) {
+                    if (count > 0) MissedCallNotifications.fallback(context, count, intent.getStringExtra(TelecomManager.EXTRA_NOTIFICATION_PHONE_NUMBER)) else MissedCallNotifications.cancelFallback(context)
+                } else if (!app.history.hasAccess()) {
                     if (count > 0) MissedCallNotifications.fallback(context, count, intent.getStringExtra(TelecomManager.EXTRA_NOTIFICATION_PHONE_NUMBER)) else MissedCallNotifications.cancelAll(context)
                 } else {
                     MissedCallNotifications.sync(context, postNew = count > 0)

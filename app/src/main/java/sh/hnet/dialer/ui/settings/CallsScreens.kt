@@ -2,15 +2,11 @@
 
 package sh.hnet.dialer.ui.settings
 
-import android.Manifest
-import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.telecom.TelecomManager
-import android.telephony.CarrierConfigManager
-import android.telephony.SubscriptionManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +38,7 @@ import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
 import sh.hnet.dialer.data.BookState
 import sh.hnet.dialer.model.SimChoice
+import sh.hnet.dialer.phone.WifiCalling
 import sh.hnet.dialer.ui.calls.showMessage
 import sh.hnet.dialer.ui.components.Avatar
 import sh.hnet.dialer.ui.components.SettingsGroup
@@ -51,6 +48,7 @@ import sh.hnet.dialer.ui.components.SettingsPage
 import sh.hnet.dialer.ui.components.TooltipIconButton
 import sh.hnet.dialer.ui.components.groupShapes
 import sh.hnet.dialer.ui.components.settingsRowColors
+import sh.hnet.dialer.ui.people.ContactsAccessCard
 
 /** Settings' Wi-Fi calling page: no public constant names it, so the row shows only where the system answers it. */
 private const val ACTION_WIFI_CALLING_SETTINGS = "android.settings.WIFI_CALLING_SETTINGS"
@@ -120,26 +118,15 @@ private fun openPage(context: Context, intent: Intent): Boolean = try {
 }
 
 /** Whether a SIM's carrier offers Wi-Fi calling and the system has its page (the owner: the row only when it opens). */
-// MissingPermission: READ_PHONE_STATE is checked first
-@SuppressLint("MissingPermission")
 private fun wifiCallingOffered(context: Context): Boolean {
-    if (context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return false
     if (context.packageManager.resolveActivity(Intent(ACTION_WIFI_CALLING_SETTINGS), PackageManager.ResolveInfoFlags.of(0)) == null) return false
-    return try {
-        val subscriptions = context.getSystemService(SubscriptionManager::class.java)
-        val carrier = context.getSystemService(CarrierConfigManager::class.java)
-        subscriptions.activeSubscriptionInfoList.orEmpty().any { info ->
-            carrier.getConfigForSubId(info.subscriptionId, CarrierConfigManager.KEY_CARRIER_WFC_IMS_AVAILABLE_BOOL).getBoolean(CarrierConfigManager.KEY_CARRIER_WFC_IMS_AVAILABLE_BOOL)
-        }
-    } catch (_: RuntimeException) {
-        // No telephony, no permission
-        false
-    }
+    return WifiCalling.offeredByAny(context)
 }
 
 /**
  * SIM card for contacts (SPEC §21.2): each contact with a remembered SIM – avatar, name, the SIM's name
- * – with Forget at the end, at once with Undo. Joined or deleted contacts are matched again first.
+ * – with Forget at the end, at once with Undo. Joined contacts are matched again first; one the app can't find (deleted, out of Contact Scopes) stays
+ * remembered but isn't listed.
  */
 @Composable
 fun SimForPeopleScreen(onBack: () -> Unit, snackbars: SnackbarHostState, messageScope: CoroutineScope) {
@@ -154,7 +141,10 @@ fun SimForPeopleScreen(onBack: () -> Unit, snackbars: SnackbarHostState, message
     SettingsPage(title = stringResource(R.string.title_sim_for_people), onBack = onBack) {
         val byKey = contacts?.associateBy { it.row.lookupKey }.orEmpty()
         val rows = memory.values.mapNotNull { sim -> byKey[sim.lookupKey]?.let { it to sim } }.sortedBy { it.first.row.sortName }
-        if (contacts != null && rows.isEmpty()) {
+        // Without access the contacts can't be named: the card to allow it, as on Favorites
+        if (book is BookState.NoAccess) {
+            ContactsAccessCard()
+        } else if (contacts != null && rows.isEmpty()) {
             Text(
                 stringResource(R.string.msg_empty_sim_for_people),
                 style = MaterialTheme.typography.bodyLarge,

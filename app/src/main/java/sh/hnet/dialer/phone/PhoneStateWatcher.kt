@@ -1,12 +1,16 @@
 package sh.hnet.dialer.phone
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.telephony.AccessNetworkConstants
+import android.telephony.CarrierConfigManager
 import android.telephony.NetworkRegistrationInfo
 import android.telephony.ServiceState
 import android.telephony.SubscriptionManager
@@ -40,7 +44,7 @@ class PhoneStateWatcher(private val context: Context) {
             val sim = sim()
             val state = service
             if (state == null && sim != SimCard.ABSENT && sim != SimCard.LOCKED) return
-            trySend(PhoneSignals(airplaneMode = airplaneMode(), sim = sim, inService = state?.state == ServiceState.STATE_IN_SERVICE, wifiCalling = state?.let(::wifiCalling) == true))
+            trySend(PhoneSignals(airplaneMode = airplaneMode(), sim = sim, inService = state?.state == ServiceState.STATE_IN_SERVICE, wifiCalling = state?.let(::wifiCalling) == true && WifiCalling.offered(context, voiceSubscription())))
         }
         val callback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
             override fun onServiceStateChanged(state: ServiceState) {
@@ -55,14 +59,21 @@ class PhoneStateWatcher(private val context: Context) {
         val subscriptions = object : SubscriptionManager.OnSubscriptionsChangedListener() {
             override fun onSubscriptionsChanged() = emit()
         }
+        // The carrier's config (whether it offers Wi-Fi calling) comes some time after the boot or a new SIM
+        val carrierConfig = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = emit()
+        }
         context.contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON), false, airplane)
         telephony.registerTelephonyCallback(context.mainExecutor, callback)
         subscriptionManager.addOnSubscriptionsChangedListener(context.mainExecutor, subscriptions)
+        // Sent by the phone process, not the system's own: an exported receiver, for a broadcast only the system may send
+        context.registerReceiver(carrierConfig, IntentFilter(CarrierConfigManager.ACTION_CARRIER_CONFIG_CHANGED), Context.RECEIVER_EXPORTED)
         emit()
         awaitClose {
             telephony.unregisterTelephonyCallback(callback)
             subscriptionManager.removeOnSubscriptionsChangedListener(subscriptions)
             context.contentResolver.unregisterContentObserver(airplane)
+            context.unregisterReceiver(carrierConfig)
         }
     }.distinctUntilChanged()
 
@@ -76,7 +87,13 @@ class PhoneStateWatcher(private val context: Context) {
         else -> SimCard.OTHER
     }
 
-    /** The packet registration over Wi-Fi (`iwlan`) the carrier's IMS rides on: on the owner's phone it stays in airplane mode with Wi-Fi and goes without it. */
+    /** The SIM calls go out on: the default for calls, else the default one. */
+    private fun voiceSubscription(): Int = SubscriptionManager.getDefaultVoiceSubscriptionId().takeIf(SubscriptionManager::isValidSubscriptionId) ?: SubscriptionManager.getDefaultSubscriptionId()
+
+    /**
+     * The packet registration over Wi-Fi (`iwlan`) the carrier's IMS rides on: on the owner's phone it stays in airplane mode with Wi-Fi and goes without it.
+     * It stands whenever Wi-Fi is the default network (AOSP's IwlanNetworkService), so it counts only with a carrier that offers Wi-Fi calling; the user's switch can't be read.
+     */
     private fun wifiCalling(state: ServiceState): Boolean = state.networkRegistrationInfoList.any {
         it.transportType == AccessNetworkConstants.TRANSPORT_TYPE_WLAN && it.domain and NetworkRegistrationInfo.DOMAIN_PS != 0 && it.isNetworkRegistered
     }

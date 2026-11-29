@@ -100,8 +100,10 @@
             android:targetActivity=".MainActivity" />
 
         <!-- The in-call screen: its own task over whatever was open and over the lock screen; gone from Recents when the call ends -->
+        <!-- Direct-boot aware with its service (as AOSP's InCallUI): before the first unlock after a restart calls ring here too, not in the system's dialer -->
         <activity
             android:name=".ui.incall.InCallActivity"
+            android:directBootAware="true"
             android:exported="false"
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
@@ -112,8 +114,10 @@
             tools:ignore="DiscouragedApi,LockedOrientationActivity" />
 
         <!-- The in-call UI Telecom binds while this app is the default phone app; ringing stays Telecom's (no IN_CALL_SERVICE_RINGING) -->
+        <!-- Direct-boot aware: Telecom finds only such in-call services before the first unlock -->
         <service
             android:name=".calls.DialerInCallService"
+            android:directBootAware="true"
             android:exported="true"
             android:foregroundServiceType="phoneCall"
             android:permission="android.permission.BIND_INCALL_SERVICE">
@@ -136,8 +140,10 @@
         </service>
 
         <!-- Telecom hands missed calls to the default phone app (stage 3b, LOGIKA §6.7 point 10); sent from the system, so a system permission keeps other apps from sending it -->
+        <!-- Direct-boot aware: before the first unlock a plain notification from Telecom's word (the history can't be read yet), not Telecom's own -->
         <receiver
             android:name=".notify.MissedCallsReceiver"
+            android:directBootAware="true"
             android:exported="true"
             android:permission="android.permission.MODIFY_PHONE_STATE">
             <intent-filter>
@@ -168,9 +174,10 @@
             android:name=".notify.MissedCallActionReceiver"
             android:exported="false" />
 
-        <!-- The call notification's Speaker, Hang up and Decline -->
+        <!-- The call notification's Speaker, Hang up and Decline; direct-boot aware with the in-call service, whose notification it serves before the first unlock too -->
         <receiver
             android:name=".calls.CallActionReceiver"
+            android:directBootAware="true"
             android:exported="false" />
     </application>
 

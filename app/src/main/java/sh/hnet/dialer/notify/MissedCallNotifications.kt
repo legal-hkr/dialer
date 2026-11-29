@@ -100,7 +100,7 @@ object MissedCallNotifications {
         // Posted for these very calls already: nothing to do for them, shown or taken away by the user
         val changed = byCaller.filter { (tag, calls) -> (signature(calls.map { it.id }) != posted.getString(tag, null) && (postNew || tag in active)) || tag in moved }
         if (changed.isNotEmpty()) {
-            val book = withTimeoutOrNull(CONTACTS_WAIT_MS) { app.contactBook.state.first { it !is BookState.Loading } } ?: BookState.NoAccess
+            val book = withTimeoutOrNull(CONTACTS_WAIT_MS) { app.contactBook.state.first { it !is BookState.Loading && !(it is BookState.Ready && it.locked) } } ?: BookState.NoAccess
             val index = (book as? BookState.Ready)?.let { PhoneBook.ownerIndex(it.contacts) } ?: PhoneBook.NumberIndex()
             val region = app.contactSource.region()
             val manyColors = app.preferences.listSettings.first().avatarColors
@@ -198,6 +198,11 @@ object MissedCallNotifications {
             .setAutoCancel(true)
             .build()
         context.getSystemService(NotificationManager::class.java).notify(ID_SUMMARY, notification)
+    }
+
+    /** Telecom cleared them before the first unlock: the plain notification goes (the app's files, the posted callers', can't be written yet). */
+    fun cancelFallback(context: Context) {
+        context.getSystemService(NotificationManager::class.java).cancel(ID_SUMMARY)
     }
 
     /** Telecom cleared them and the history can't be read: whatever this app shows goes. */

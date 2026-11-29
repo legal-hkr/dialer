@@ -33,8 +33,9 @@ sealed interface BookState {
      * @param entries The Contacts list: letter headers and rows
      * @param favorites The starred contacts in the list's order (as Contacts' favorites)
      * @param countryCode The phone's country calling code, for numbers typed with or without it
+     * @param locked Empty only because the phone wasn't unlocked yet since it started (the screens show it as empty; what waits for the names waits on)
      */
-    data class Ready(val contacts: List<BookContact>, val entries: List<ListEntry>, val favorites: List<BookContact>, val countryCode: String?) : BookState {
+    data class Ready(val contacts: List<BookContact>, val entries: List<ListEntry>, val favorites: List<BookContact>, val countryCode: String?, val locked: Boolean = false) : BookState {
         private val byId by lazy { contacts.associateBy { it.row.id } }
 
         fun contact(id: Long): BookContact? = byId[id]
@@ -48,7 +49,7 @@ sealed interface BookState {
  * switching destinations doesn't read again.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class ContactBook(private val source: ContactSource, preferences: Preferences, scope: CoroutineScope) {
+class ContactBook(private val source: ContactSource, preferences: Preferences, scope: CoroutineScope, unlock: UserUnlock) {
     private val access = MutableStateFlow(source.hasAccess())
     private val locale = MutableStateFlow(Locale.getDefault())
 
@@ -57,8 +58,10 @@ class ContactBook(private val source: ContactSource, preferences: Preferences, s
 
     val state: StateFlow<BookState> = access.flatMapLatest { granted ->
         if (!granted) return@flatMapLatest flowOf(BookState.NoAccess)
-        combine(source.changes.debounce(300).onStart { emit(Unit) }, preferences.listSettings, locale) { _, settings, locale -> settings to locale }
-            .mapLatest { (settings, locale) ->
+        // Read again at the phone's first unlock: before it the contacts' storage is locked away
+        combine(source.changes.debounce(300).onStart { emit(Unit) }, preferences.listSettings, locale, unlock.unlocked) { _, settings, locale, unlocked -> Triple(settings, locale, unlocked) }
+            .mapLatest { (settings, locale, unlocked) ->
+                if (!unlocked) return@mapLatest BookState.Ready(emptyList(), emptyList(), emptyList(), null, locked = true)
                 val contacts = try {
                     source.contacts(settings)
                 } catch (_: SecurityException) {

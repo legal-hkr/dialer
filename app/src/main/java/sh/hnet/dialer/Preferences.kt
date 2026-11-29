@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
+import sh.hnet.dialer.data.UserUnlock
 import sh.hnet.dialer.model.BlockingRules
 import sh.hnet.dialer.model.ListSettings
 import sh.hnet.dialer.model.NumberRule
@@ -24,18 +25,21 @@ import sh.hnet.dialer.ui.Tab
 private val Context.settings by preferencesDataStore("settings", corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() })
 
 /** Choices the user made in the UI that outlive the process (app-private, not backed up by the system). */
-class Preferences(private val context: Context) {
+class Preferences(private val context: Context, private val unlock: UserUnlock) {
+    /** The store once the phone was unlocked; before that the defaults, never read from the locked file. */
+    private val data: Flow<androidx.datastore.preferences.core.Preferences> = unlock.gate(context.settings.data.catch { emit(emptyPreferences()) }, emptyPreferences())
+
     private val lastDestinationKey = stringPreferencesKey("last_destination")
 
     /** The destination used last, which the launcher opens (SPEC §3.2); null before any. A memory, not a setting. */
-    val lastDestination: Flow<Tab?> = context.settings.data.catch { emit(emptyPreferences()) }.map { prefs ->
+    val lastDestination: Flow<Tab?> = data.map { prefs ->
         prefs[lastDestinationKey]?.let { name -> Tab.entries.firstOrNull { it.name == name } }
     }
 
     suspend fun setLastDestination(tab: Tab) = context.settings.edit { it[lastDestinationKey] = tab.name }
 
     /** Settings › Appearance: Contacts' Settings › List, with its keys and defaults. */
-    val listSettings: Flow<ListSettings> = context.settings.data.catch { emit(emptyPreferences()) }.map {
+    val listSettings: Flow<ListSettings> = data.map {
         ListSettings(sortByLast = it[SORT_BY_LAST] ?: true, lastFirst = it[LAST_FIRST] ?: false, avatarColors = it[AVATAR_COLORS] ?: true)
     }.distinctUntilChanged()
 
@@ -46,7 +50,7 @@ class Preferences(private val context: Context) {
     suspend fun setAvatarColors(many: Boolean) = context.settings.edit { it[AVATAR_COLORS] = many }
 
     /** Settings › Blocking's rules (LOGIKA §19.2): settings, so Restore defaults turns them off; the screening service reads them for every call. */
-    val blockingRules: Flow<BlockingRules> = context.settings.data.catch { emit(emptyPreferences()) }.map {
+    val blockingRules: Flow<BlockingRules> = data.map {
         BlockingRules(BlockingRules.action(it[RULE_HIDDEN]), BlockingRules.action(it[RULE_UNKNOWN]), BlockingRules.decode(it[RULE_NUMBERS]))
     }.distinctUntilChanged()
 
@@ -55,11 +59,14 @@ class Preferences(private val context: Context) {
      * again a second later instead of ending the flow, which would leave the calls without rules until
      * the process went.
      */
-    val blockingRulesKept: Flow<BlockingRules> = context.settings.data.retryWhen { cause, _ ->
-        if (cause is CancellationException) return@retryWhen false
-        delay(RETRY_MS)
-        true
-    }.map {
+    val blockingRulesKept: Flow<BlockingRules> = unlock.gate(
+        context.settings.data.retryWhen { cause, _ ->
+            if (cause is CancellationException) return@retryWhen false
+            delay(RETRY_MS)
+            true
+        },
+        emptyPreferences(),
+    ).map {
         BlockingRules(BlockingRules.action(it[RULE_HIDDEN]), BlockingRules.action(it[RULE_UNKNOWN]), BlockingRules.decode(it[RULE_NUMBERS]))
     }.distinctUntilChanged()
 

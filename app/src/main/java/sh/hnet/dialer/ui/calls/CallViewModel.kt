@@ -89,8 +89,8 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
      * [lookupKey]: the contact the screen called it for, whose SIM is used and remembered (two contacts may share a number).
      */
     fun call(number: String, fromKeypad: Boolean = false, lookupKey: String? = null) {
-        val text = NumberInput.ofStored(number).text
-        val action = DialString.onCall(text, calling::isEmergency) ?: return
+        // A SIP address (a call of a SIP account in the history) is called as it is: its letters aren't a vanity number's
+        val action = if (Calling.isSipAddress(number)) DialAction.Number(number.trim()) else DialString.onCall(NumberInput.ofStored(number).text, calling::isEmergency) ?: return
         perform(action, fromKeypad, lookupKey = lookupKey)
     }
 
@@ -135,8 +135,8 @@ class CallViewModel(application: Application) : AndroidViewModel(application) {
 
     /** True when the action was taken care of; false when it still waits for the Phone permissions. */
     fun perform(action: DialAction, fromKeypad: Boolean, asked: Boolean = false, lookupKey: String? = null): Boolean {
-        // Two SIMs or more (LOGIKA §5): the remembered, the default, or the sheet; never for emergency numbers or codes
-        if (action is DialAction.Number && calling.canCall()) {
+        // Two SIMs or more (LOGIKA §5): the remembered, the default, or the sheet; never for emergency numbers or codes, nor a SIP address (Telecom picks its account)
+        if (action is DialAction.Number && !Calling.isSipAddress(action.number) && calling.canCall()) {
             val sims = app.sims.current()
             if (sims.accounts.size > 1) return withSim(action.number, sims, fromKeypad, asked, lookupKey)
         }

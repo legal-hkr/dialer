@@ -19,9 +19,11 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,8 +86,10 @@ class RestoreAction internal constructor(val pick: () -> Unit)
 fun rememberRestoreAction(snackbars: SnackbarHostState, messageScope: CoroutineScope, onRestored: () -> Unit = {}): RestoreAction {
     val context = LocalContext.current
     val app = context.applicationContext as DialerApplication
+    // The picked file is kept, not what was read from it: a recreated screen reads it again and asks again
+    var pendingUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     var pending by remember { mutableStateOf<BackupManager.Picked?>(null) }
-    var errorShown by remember { mutableStateOf<ErrorDetails?>(null) }
+    var errorShown by rememberSaveable(stateSaver = ErrorDetails.saver) { mutableStateOf(null) }
     val notOurs = stringResource(R.string.error_backup_not_ours)
     val newer = stringResource(R.string.error_backup_newer)
     val unreadable = stringResource(R.string.error_backup_unreadable)
@@ -101,12 +105,23 @@ fun rememberRestoreAction(snackbars: SnackbarHostState, messageScope: CoroutineS
             val picked = app.backup.read(uri)
             val name = picked.fileName.htmlEncode()
             when (val check = picked.check) {
-                is BackupCheck.Valid -> pending = picked
+                is BackupCheck.Valid -> {
+                    pending = picked
+                    pendingUri = uri
+                }
                 null -> messageScope.reportFailure(snackbars, AnnotatedString.fromHtml(unreadable.format(name)).text, picked.details.orEmpty(), show) { errorShown = it }
                 is BackupCheck.NotOurs -> messageScope.reportFailure(snackbars, AnnotatedString.fromHtml(notOurs.format(name)).text, check.details, show) { errorShown = it }
                 is BackupCheck.Newer -> messageScope.reportFailure(snackbars, newer, "formatVersion ${check.formatVersion}", show) { errorShown = it }
             }
         }
+    }
+
+    LaunchedEffect(pendingUri) {
+        val uri = pendingUri ?: return@LaunchedEffect
+        if (pending != null) return@LaunchedEffect
+        val picked = app.backup.read(uri)
+        // Gone or changed since: nothing to ask
+        if (picked.check is BackupCheck.Valid) pending = picked else pendingUri = null
     }
 
     pending?.let { picked ->
@@ -117,9 +132,11 @@ fun rememberRestoreAction(snackbars: SnackbarHostState, messageScope: CoroutineS
             confirmLabel = stringResource(R.string.button_restore),
             onConfirm = {
                 pending = null
+                pendingUri = null
                 messageScope.launch {
                     val result = app.backup.restore(backup)
-                    onRestored()
+                    // Nothing written (the settings couldn't be saved): the wizard stays on its step to try again
+                    if (result != BackupManager.Restored.FAILED) onRestored()
                     snackbars.currentSnackbarData?.dismiss()
                     val message = when (result) {
                         BackupManager.Restored.DONE -> restored
@@ -130,7 +147,10 @@ fun rememberRestoreAction(snackbars: SnackbarHostState, messageScope: CoroutineS
                     snackbars.showSnackbar(message, duration = SnackbarDuration.Short)
                 }
             },
-            onDismiss = { pending = null },
+            onDismiss = {
+                pending = null
+                pendingUri = null
+            },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(boldNamesResource(R.string.msg_restore_from, picked.fileName, backupDate(context, backup.createdAt), backup.appVersion))
@@ -154,7 +174,7 @@ fun BackupScreen(onBack: () -> Unit, snackbars: SnackbarHostState, messageScope:
     val app = context.applicationContext as DialerApplication
     val lastBackup by app.backup.lastBackup.collectAsStateWithLifecycle()
     var saving by remember { mutableStateOf(false) }
-    var errorShown by remember { mutableStateOf<ErrorDetails?>(null) }
+    var errorShown by rememberSaveable(stateSaver = ErrorDetails.saver) { mutableStateOf(null) }
     val savedText = stringResource(R.string.msg_backup_saved)
     val savedWithoutBlocked = stringResource(R.string.msg_backup_saved_without_blocked)
     val writeError = stringResource(R.string.error_backup_write)

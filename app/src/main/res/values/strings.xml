@@ -30,7 +30,7 @@
     <string name="label_about_license_name" translatable="false">GNU General Public License v3.0 (GPL-3.0)</string>
     <string name="msg_license_english_only">Only the original English text is legally binding.</string>
     <string name="title_about_source">Source code</string>
-    <string name="msg_no_browser">No app to open the link</string>
+    <string name="msg_no_browser">No app to open the link.</string>
     <string name="whats_new_title">What’s new</string>
     <string name="whats_new_badge">New</string>
     <plurals name="whats_new_row_supporting">
@@ -61,7 +61,7 @@
     <string name="title_no_service">No service</string>
     <string name="msg_emergency_only">Only emergency calls are available.</string>
     <string name="title_airplane_mode">Airplane mode</string>
-    <string name="msg_airplane_wifi">Wi-Fi calling is available.</string>
+    <string name="msg_airplane_wifi">Calling still works if Wi-Fi calling is turned on.</string>
     <string name="msg_airplane_off">Turn off airplane mode to make calls.</string>
     <string name="title_no_sim">No SIM card</string>
     <string name="title_sim_locked">SIM card locked</string>

@@ -68,10 +68,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
-import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -93,6 +91,7 @@ import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.components.SettingsGroup
 import sh.hnet.dialer.ui.components.TooltipIconButton
 import sh.hnet.dialer.ui.components.groupShapes
+import sh.hnet.dialer.ui.components.rememberToday
 import sh.hnet.dialer.ui.components.settingsRowColors
 import sh.hnet.dialer.ui.incall.CallerAvatar
 import sh.hnet.dialer.ui.people.ContactIntents
@@ -156,13 +155,7 @@ fun CallDetailsScreen(
             if (numbers.isEmpty()) listOfNotNull(number) else calls.filter { it.presentation == Presentation.ALLOWED && it.number.isNotBlank() }.distinctBy { it.numberKey }.map { it.number }
         }
         val targets = rememberBlockTargets(targetNumbers)
-        // Read again on every return (past midnight, a new time zone)
-        var clock by remember { mutableStateOf(ZoneId.systemDefault() to LocalDate.now()) }
-        LifecycleResumeEffect(Unit) {
-            clock = ZoneId.systemDefault() to LocalDate.now()
-            onPauseOrDispose { }
-        }
-        val (zone, today) = clock
+        val (zone, today) = rememberToday()
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             // Lazy: a number may have hundreds of calls (voicemail, a partner)
             LazyColumn(

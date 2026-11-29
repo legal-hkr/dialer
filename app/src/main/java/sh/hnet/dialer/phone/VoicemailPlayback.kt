@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.VoicemailContract
+import android.telecom.TelecomManager
 import androidx.core.net.toUri
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -74,6 +75,9 @@ class VoicemailPlayback(private val context: Context, private val history: CallH
 
     /** Paused by a passing loss of focus (a notification's sound): played on once the focus is back. */
     private var resumeOnGain = false
+
+    /** The focus is someone else's for now (a call takes it so, ringing and talking): kept, but a Play asks for it again. */
+    private var focusLent = false
     private var ticker: Job? = null
     private var loader: Job? = null
     private var focus: AudioFocusRequest? = null
@@ -144,9 +148,10 @@ class VoicemailPlayback(private val context: Context, private val history: CallH
         val opened = ++generation
         entry = message
         heard = !message.unheard
+        // An older message's loading goes first: it would otherwise set up its player under this one
+        loader?.cancel()
         _state.value = Playback(message.id, loading = true, playing = false, position = at, length = (message.duration * 1000).toInt(), speaker = speaker)
         val uri = message.voicemailUri?.toUri() ?: return failed(opened)
-        loader?.cancel()
         loader = scope.launch {
             // Its audio fetched by its source first, if it isn't there yet
             if (!hasContent(uri) && !fetch(uri)) {
@@ -158,11 +163,16 @@ class VoicemailPlayback(private val context: Context, private val history: CallH
     }
 
     private fun prepare(uri: Uri, speaker: Boolean, at: Int, opened: Int) {
+        if (opened != generation) return
+        // Kept before it is set up: one that throws on its source is released with the rest
+        val media = MediaPlayer()
+        player = media
         try {
-            player = MediaPlayer().apply {
+            media.apply {
                 setAudioAttributes(attributes(speaker))
                 setDataSource(context, uri)
                 setOnPreparedListener {
+                    if (opened != generation) return@setOnPreparedListener
                     prepared = true
                     if (at > 0) it.seekTo(at)
                     update { state -> state.copy(loading = false, length = it.duration.takeIf { d -> d > 0 } ?: state.length) }
@@ -188,8 +198,15 @@ class VoicemailPlayback(private val context: Context, private val history: CallH
     private fun start(focusHeld: Boolean = false) {
         val media = player ?: return
         val speaker = _state.value?.speaker ?: false
-        // Focus kept through a passing loss counts as held: a second request would leave the first one in the system's stack
-        if (!focusHeld && focus == null && !requestFocus(speaker)) {
+        // A Play while the focus is lent (a call goes on): asked for again, so the system refuses it during the call
+        if (!focusHeld && focusLent) {
+            focus?.let(audio::abandonAudioFocusRequest)
+            focus = null
+            focusLent = false
+        }
+        // Focus kept through a passing loss counts as held: a second request would leave the first one in the system's stack;
+        // asked anew during a call, nothing plays, whatever the focus says (the system may grant it beside Telecom's)
+        if (!focusHeld && focus == null && (inCall() || !requestFocus(speaker))) {
             // Refused (a call): nothing plays over it, and it says so
             wantPlaying = false
             update { it.copy(playing = false, loading = false) }
@@ -218,6 +235,7 @@ class VoicemailPlayback(private val context: Context, private val history: CallH
         earpiece(false)
         focus?.let(audio::abandonAudioFocusRequest)
         focus = null
+        focusLent = false
     }
 
     /** [opened]'s loading or player failed; one opened since makes it old news. */
@@ -246,6 +264,16 @@ class VoicemailPlayback(private val context: Context, private val history: CallH
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
+    /** A call rings or goes on (Telecom's word, any app's call; the phone's mode for a call); false when it can't be told. Not the communication mode: playing on the earpiece may set it. */
+    private fun inCall(): Boolean {
+        if (audio.mode in CALL_MODES) return true
+        return try {
+            context.getSystemService(TelecomManager::class.java)?.isInCall == true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
     /** Transient focus (as AOSP's dialer): other sound waits, a call takes it and pauses the message. */
     private fun requestFocus(speaker: Boolean): Boolean {
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
@@ -257,11 +285,12 @@ class VoicemailPlayback(private val context: Context, private val history: CallH
         return granted
     }
 
-    /** Lost for good (a call, another player): paused; for a moment (a notification's sound): paused and played on once it's back. */
+    /** Lost for good (another player): paused; for a while (a call, ringing or talking, a notification's sound): paused and played on once it's back. */
     private fun focusChanged(change: Int) {
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS -> pause()
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                focusLent = true
                 if (!(_state.value?.playing ?: false)) return
                 player?.takeIf { prepared && it.isPlaying }?.pause()
                 ticker?.cancel()
@@ -269,7 +298,10 @@ class VoicemailPlayback(private val context: Context, private val history: CallH
                 resumeOnGain = true
                 update { it.copy(playing = false) }
             }
-            AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnGain && prepared) start(focusHeld = true)
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                focusLent = false
+                if (resumeOnGain && prepared) start(focusHeld = true)
+            }
         }
     }
 
@@ -344,6 +376,8 @@ class VoicemailPlayback(private val context: Context, private val history: CallH
 
         /** A safety limit: the lock goes with the playing anyway. */
         const val PROXIMITY_MAX_MS = 30 * 60 * 1000L
+
+        val CALL_MODES = setOf(AudioManager.MODE_IN_CALL, AudioManager.MODE_RINGTONE, AudioManager.MODE_CALL_SCREENING, AudioManager.MODE_CALL_REDIRECT)
 
         val HEADSETS = setOf(
             AudioDeviceInfo.TYPE_WIRED_HEADSET,

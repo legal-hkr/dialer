@@ -42,17 +42,21 @@ private val Context.screening by preferencesDataStore("screening", corruptionHan
  * call placed here ends, and the record of each call the rules stopped, silenced or would have during
  * the pause, for the history to say why. Data, not settings: Restore defaults leaves it.
  */
-class ScreeningJournal(private val context: Context, private val scope: CoroutineScope) {
+class ScreeningJournal(private val context: Context, private val scope: CoroutineScope, private val unlock: UserUnlock) {
     /** A read of the store failed (it is tried again): until one succeeds, the screening service doesn't wait for it. */
     @Volatile
     private var failing = false
 
-    private val data = context.screening.data.retryWhen { cause, _ ->
-        if (cause is CancellationException) return@retryWhen false
-        failing = true
-        delay(RETRY_MS)
-        true
-    }.onEach { failing = false }
+    // Read once the phone was unlocked (UserUnlock): before, no pause and no records
+    private val data = unlock.gate(
+        context.screening.data.retryWhen { cause, _ ->
+            if (cause is CancellationException) return@retryWhen false
+            failing = true
+            delay(RETRY_MS)
+            true
+        },
+        emptyPreferences(),
+    ).onEach { failing = false }
 
     /** The stored pause as read: [Stored.end] null before any pause; the whole null until the store's first read. */
     private val stored: StateFlow<Stored?> = data.map { Stored(it[PAUSE_END]) }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, null)
@@ -75,6 +79,8 @@ class ScreeningJournal(private val context: Context, private val scope: Coroutin
         scope.launch(Dispatchers.IO) {
             try {
                 val end = EmergencyPause.until(at, carrierWindow()) ?: return@launch
+                // Placed before the first unlock: written once unlocked, the pause counted from the call all the same
+                unlock.unlocked.first { it }
                 context.screening.edit { prefs ->
                     val now = System.currentTimeMillis()
                     // A stored end further than any window can reach (a clock that was wrong) is no pause to keep

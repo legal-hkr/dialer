@@ -1,6 +1,7 @@
 package sh.hnet.dialer.backup
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.hnet.dialer.model.BlockingRules
@@ -78,6 +79,20 @@ class BackupTest {
         assertTrue(Backup.check("""{"format":"sh.hnet.dialer.backup","formatVersion":1,"appVersion":3}""") is BackupCheck.NotOurs)
         assertEquals(BackupCheck.Newer(2), Backup.check("""{"format":"sh.hnet.dialer.backup","formatVersion":2}"""))
         assertTrue(Backup.check("""{"format":"sh.hnet.dialer.backup","formatVersion":0}""") is BackupCheck.NotOurs)
+    }
+
+    @Test
+    fun `an error's details don't quote the file`() {
+        // The details are shown and can be copied: a blocked number from the file stays out of them
+        val broken = Backup.check("""{"format":"sh.hnet.dialer.backup","formatVersion":1,"blocked":["+48601999888",""")
+        assertTrue(broken is BackupCheck.NotOurs)
+        assertFalse((broken as BackupCheck.NotOurs).details.contains("601999888"))
+        val malformed = Backup.check("""{"format":"sh.hnet.dialer.backup","formatVersion":1,"appVersion":"1","appVersionCode":1,"createdAt":"x","blocked":"+48601999888"}""")
+        assertTrue(malformed is BackupCheck.NotOurs)
+        assertFalse((malformed as BackupCheck.NotOurs).details.contains("601999888"))
+        val literal = Backup.check("""{"format":"sh.hnet.dialer.backup","formatVersion":1,"appVersion":"1","appVersionCode":"+48601999888","createdAt":"x"}""")
+        assertTrue(literal is BackupCheck.NotOurs)
+        assertFalse((literal as BackupCheck.NotOurs).details.contains("601999888"))
     }
 
     @Test
