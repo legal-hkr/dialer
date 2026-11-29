@@ -8,6 +8,7 @@ import android.content.Context
 import android.graphics.Rect
 import android.os.SystemClock
 import android.telephony.TelephonyManager
+import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
@@ -49,8 +50,10 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -82,11 +85,15 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
 import sh.hnet.dialer.data.BookState
 import sh.hnet.dialer.model.BlockingRules
+import sh.hnet.dialer.model.EmergencyPause
 import sh.hnet.dialer.model.NumberRule
 import sh.hnet.dialer.model.PhoneNumbers
 import sh.hnet.dialer.model.RuleAction
@@ -518,3 +525,45 @@ private fun CountryMenu(expanded: Boolean, pinned: List<String>, locale: Locale,
 
 /** How long a role request without an answer blocks the next one (as `AccessUi`'s). */
 private const val PENDING_MS = 60_000L
+
+/**
+ * The end of the emergency pause going on (LOGIKA §19.4), or null: read again when a pause is recorded
+ * and on every return, and gone by itself when it ends.
+ */
+@Composable
+fun rememberEmergencyPause(): Long? {
+    val app = LocalContext.current.applicationContext as DialerApplication
+    val recorded by app.screeningJournal.pauseEnd.collectAsStateWithLifecycle()
+    // Read again on every return but the first (the first read is the state's own)
+    var resumed by remember { mutableIntStateOf(0) }
+    var first by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        if (first) first = false else resumed++
+        onPauseOrDispose {}
+    }
+    // At once from the pause recorded here, so the card doesn't come in late; then with the call log too (carriers that log
+    // emergency calls), off the main thread
+    val end by produceState(EmergencyPause.current(listOfNotNull(recorded), System.currentTimeMillis()), recorded, resumed) {
+        value = withContext(Dispatchers.IO) { app.screeningJournal.pauseEndAt(System.currentTimeMillis()) }
+        value?.let {
+            delay((it - System.currentTimeMillis()).coerceAtLeast(0))
+            value = null
+        }
+    }
+    return end
+}
+
+/** When the pause ends: "16:40", with the day when that is another day. */
+@Composable
+fun pauseEndText(end: Long): String {
+    val context = LocalContext.current
+    val sameDay = DateUtils.isToday(end)
+    return DateUtils.formatDateTime(context, end, DateUtils.FORMAT_SHOW_TIME or if (sameDay) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
+}
+
+/** The card at the top of Settings › Blocking while the rules are paused (SPEC §18.1 point 1, board 10). */
+@Composable
+internal fun EmergencyPauseCard() {
+    val end = rememberEmergencyPause() ?: return
+    ProblemCard(R.drawable.ic_emergency_filled, stringResource(R.string.title_blocking_paused, pauseEndText(end)), stringResource(R.string.msg_blocking_paused))
+}

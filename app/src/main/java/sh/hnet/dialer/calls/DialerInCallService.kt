@@ -200,6 +200,13 @@ class DialerInCallService : InCallService() {
 
     override fun onCallAdded(call: Call) {
         val model = app.calls.added(call)
+        // An emergency call this service sees (only when Dialer is the system's phone app): the rules pause too
+        if (model.emergency) {
+            try {
+                app.screeningJournal.emergencyPlaced()
+            } catch (_: Throwable) {
+            }
+        }
         // Placed from anywhere (this app, another app, a link): the in-call screen opens. A ringing call opens it through its
         // notification's full-screen intent (locked, screen off) or pops up over what the user is doing (SPEC §12.2) – unless
         // the notification can't, which must never leave a ringing call with nothing to answer it on

@@ -10,7 +10,7 @@ enum class CallKind { INCOMING, OUTGOING, MISSED, REJECTED, BLOCKED, ANSWERED_EL
 /** Why a call was missed: the public `MISSED_REASON` bits the app tells (SPEC §6.6); others are left out. */
 enum class MissedReason { DO_NOT_DISTURB, RINGER_LOW, RANG_BRIEFLY, SILENCED_BY_RULE }
 
-/** Why a call was blocked (`BLOCK_REASON`): the system's list, or its rules for private and unknown numbers. Own rules come with stage 5. */
+/** Why a call was blocked (`BLOCK_REASON`): the system's list, or its rules for private and unknown numbers; Dialer's own rules say theirs in [CallEntry.screening]. */
 enum class BlockReason { LIST, RULE_PRIVATE, RULE_NOT_IN_CONTACTS }
 
 /**
@@ -43,13 +43,21 @@ data class CallEntry(
     val transcription: String? = null,
     /** A voicemail not heard yet (SPEC §17.3: weight 500 and a dot). */
     val unheard: Boolean = false,
+    /** What Dialer's rules did with it (LOGIKA §19.6), from their own records; null when they didn't or nothing was kept. */
+    val screening: ScreeningNote? = null,
 ) {
     /**
      * The key calls of one number share: the number's last nine digits (as the contacts are matched),
      * the number itself when it has no digits (a SIP address), or the kind of a number not given.
      * Worked out once per entry: the lists ask for it many times.
      */
-    val numberKey: String = if (presentation == Presentation.ALLOWED && number.isNotBlank()) PhoneBook.numberKey(number).ifEmpty { number } else "presentation:${presentation.name}"
+    val numberKey: String = keyOf(number, presentation)
+
+    companion object {
+        /** [numberKey] of a number given as [presentation] says (also for the rules' records, which must find the same rows). */
+        fun keyOf(number: String, presentation: Presentation): String =
+            if (presentation == Presentation.ALLOWED && number.isNotBlank()) PhoneBook.numberKey(number).ifEmpty { number } else "presentation:${presentation.name}"
+    }
 }
 
 /** The filters over the list (SPEC §6.1); one at a time. */

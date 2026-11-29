@@ -78,7 +78,14 @@ class Calling(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun perform(action: DialAction): CallOutcome = when (action) {
         // Nothing may hold an emergency call: whatever keeps this app from placing it, the system's phone app gets it
-        is DialAction.Emergency -> (if (canCall()) place(action.number) else CallOutcome.NEEDS_PERMISSION).let {
+        is DialAction.Emergency -> run {
+            // Dialer's rules pause for the carrier's window from now (LOGIKA §19.4), whoever places the call; nothing in it may hold the call
+            try {
+                (context.applicationContext as DialerApplication).screeningJournal.emergencyPlaced()
+            } catch (_: Throwable) {
+            }
+            (if (canCall()) place(action.number) else CallOutcome.NEEDS_PERMISSION)
+        }.let {
             if (it == CallOutcome.PLACED) {
                 // Watched in case it runs with no screen at all (LOGIKA D7)
                 (context.applicationContext as DialerApplication).noScreen.placed(action.number)

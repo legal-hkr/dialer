@@ -251,6 +251,12 @@
     <string name="label_blocked_list">blocked numbers list</string>
     <string name="label_blocked_rule_hidden">rule: private numbers</string>
     <string name="label_blocked_rule_unknown">rule: not in contacts</string>
+    <string name="title_blocking_paused">Blocking paused until %1$s</string>
+    <string name="msg_blocking_paused">After an emergency call, emergency services need to be able to call back. Rules resume automatically.</string>
+    <string name="msg_blocking_paused_note">After an emergency call, blocking is paused until %1$s.</string>
+    <string name="label_blocked_rule_prefix">rule: prefix %1$s</string>
+    <string name="label_blocked_rule_country">rule: country %1$s</string>
+    <string name="label_blocked_emergency_pause">allowed after an emergency call</string>
     <string name="button_delete_from_history">Delete from history</string>
     <string name="title_no_call_log_access">No access to call history</string>
     <string name="msg_no_call_log_access">Recent calls aren’t shown. Calls still work.</string>

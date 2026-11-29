@@ -21,7 +21,11 @@ import sh.hnet.dialer.model.CallEntry
 import sh.hnet.dialer.model.CallKind
 import sh.hnet.dialer.model.DayName
 import sh.hnet.dialer.model.MissedReason
+import sh.hnet.dialer.model.PhoneNumbers
 import sh.hnet.dialer.model.Recents
+import sh.hnet.dialer.model.RulePrefixes
+import sh.hnet.dialer.model.RuleReason
+import sh.hnet.dialer.model.ScreeningNote
 
 /** A day's name (SPEC §6.1): Today, Yesterday, the weekday (capitalized), else the date in the system's way, with the year when not this year. */
 @Composable
@@ -119,5 +123,21 @@ fun callFacts(call: CallEntry, today: LocalDate, day: LocalDate): String {
             },
         )
     }
+    // Dialer's own rules (LOGIKA §19.6): which one blocked it; a silenced call already says "silenced by a rule"
+    when (val note = call.screening) {
+        is ScreeningNote.Rule -> if (call.kind == CallKind.BLOCKED && call.blockReason == null) parts += ruleReasonText(note.reason)
+        ScreeningNote.EmergencyPause -> parts += stringResource(R.string.label_blocked_emergency_pause)
+        null -> {}
+    }
     return parts.joinToString(", ")
+}
+
+
+/** A rule as the reason a call was blocked: "rule: private numbers", "rule: prefix +48 22 800", "rule: country Germany". */
+@Composable
+private fun ruleReasonText(reason: RuleReason): String = when (reason) {
+    RuleReason.Hidden -> stringResource(R.string.label_blocked_rule_hidden)
+    RuleReason.Unknown -> stringResource(R.string.label_blocked_rule_unknown)
+    is RuleReason.Prefix -> stringResource(R.string.label_blocked_rule_prefix, RulePrefixes.format(reason.prefix))
+    is RuleReason.Country -> stringResource(R.string.label_blocked_rule_country, PhoneNumbers.country(reason.region, LocalConfiguration.current.locales[0]).name)
 }

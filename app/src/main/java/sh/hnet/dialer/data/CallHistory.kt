@@ -20,6 +20,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +43,8 @@ import sh.hnet.dialer.model.CallEntry
 import sh.hnet.dialer.model.CallKind
 import sh.hnet.dialer.model.MissedReason
 import sh.hnet.dialer.model.Presentation
+import sh.hnet.dialer.model.ScreeningRecord
+import sh.hnet.dialer.model.ScreeningRecords
 import sh.hnet.dialer.notify.MissedCallNotifications
 
 /** The call history as Recents and the details see it. */
@@ -60,7 +63,7 @@ sealed interface HistoryState {
  * calls leave the lists at once, the storage is told when the snackbar has gone.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class CallHistory(private val context: Context, private val scope: CoroutineScope) {
+class CallHistory(private val context: Context, private val scope: CoroutineScope, private val notes: Flow<List<ScreeningRecord>> = flowOf(emptyList())) {
     private val access = MutableStateFlow(hasAccess())
 
     /** The calls the lists leave out: the waiting delete's, and those being deleted until the history is read again. */
@@ -116,8 +119,9 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
                 last ?: emptyList()
             }
         }
-        combine(read, hidden) { calls, gone ->
-            if (calls == null) HistoryState.NoAccess else HistoryState.Ready(if (gone.isEmpty()) calls else calls.filter { it.id !in gone })
+        // Dialer's rules' records joined in (LOGIKA §19.6): written while a call rings, they may come after its row
+        combine(read, hidden, notes) { calls, gone, records ->
+            if (calls == null) HistoryState.NoAccess else HistoryState.Ready(ScreeningRecords.attach(if (gone.isEmpty()) calls else calls.filter { it.id !in gone }, records))
         }
     }
         .flowOn(Dispatchers.Default)

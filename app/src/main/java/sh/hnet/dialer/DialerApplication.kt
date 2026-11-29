@@ -18,6 +18,7 @@ import sh.hnet.dialer.data.BlockedNumbers
 import sh.hnet.dialer.data.CallHistory
 import sh.hnet.dialer.data.ContactBook
 import sh.hnet.dialer.data.ContactSource
+import sh.hnet.dialer.data.ScreeningJournal
 import sh.hnet.dialer.data.SimMemory
 import sh.hnet.dialer.data.VoicemailStatusSource
 import sh.hnet.dialer.model.BlockingRules
@@ -52,7 +53,10 @@ class DialerApplication : Application() {
     val calls: CallStore by lazy { CallStore(this) }
 
     /** The call history (LOGIKA §9.1), for Recents, its badge and the details. */
-    val history: CallHistory by lazy { CallHistory(this, appScope) }
+    val history: CallHistory by lazy { CallHistory(this, appScope, screeningJournal.records) }
+
+    /** The emergency pause and the rules' records (LOGIKA §19.4, §19.6). */
+    val screeningJournal: ScreeningJournal by lazy { ScreeningJournal(this, appScope) }
 
     /** The calling accounts (LOGIKA §3) and the SIM remembered per contact (§5). */
     val sims: SimAccounts by lazy { SimAccounts(this, appScope) }

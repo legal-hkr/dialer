@@ -15,8 +15,12 @@ import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.model.BlockingRules
 import sh.hnet.dialer.model.IncomingCaller
 import sh.hnet.dialer.model.PhoneNumbers
+import sh.hnet.dialer.model.Presentation
 import sh.hnet.dialer.model.RuleAction
 import sh.hnet.dialer.model.Screening
+import sh.hnet.dialer.model.ScreeningNote
+import sh.hnet.dialer.model.ScreeningRecord
+import sh.hnet.dialer.model.ScreeningRecords
 import sh.hnet.dialer.model.Verdict
 import sh.hnet.dialer.phone.Access
 
@@ -25,7 +29,8 @@ import sh.hnet.dialer.phone.Access
  * the system's list let through – contacts and hidden numbers too – while Dialer is the default phone
  * app and no other app holds the caller ID and spam role (D9). Silence: the call rings without sound
  * and, unanswered, is logged as silenced; Block: rejected as the system's list rejects (no missed-call
- * notification), and Telecom logs it as blocked by this service.
+ * notification), and Telecom logs it as blocked by this service. Paused after an emergency call (LOGIKA §19.4);
+ * each decision is recorded for the history (§19.6).
  *
  * It answers inside [onScreenCall], never later: the platform's service keeps one answer channel,
  * replaced by every call it is asked about, so an answer sent after a second call (two SIMs, call
@@ -37,8 +42,9 @@ class RulesScreeningService : CallScreeningService() {
 
     override fun onCreate() {
         super.onCreate()
-        // Bound with the process cold: the rules start being read at once
+        // Bound with the process cold: the rules and the emergency pause start being read at once
         app.blockingRules
+        app.screeningJournal
     }
 
     override fun onScreenCall(callDetails: Call.Details) {
@@ -63,21 +69,53 @@ class RulesScreeningService : CallScreeningService() {
         val rules = app.blockingRules.value ?: coldRules() ?: return Verdict.ALLOW
         if (!rules.active) return Verdict.ALLOW
         val handle = details.handle
-        val number = handle?.schemeSpecificPart?.takeIf { details.handlePresentation == TelecomManager.PRESENTATION_ALLOWED && it.isNotBlank() }
-            ?: return Screening.decide(rules, IncomingCaller(null))
-        // Only phone numbers: a SIP address can't be looked up in the contacts as one
-        if (handle.scheme != PhoneAccount.SCHEME_TEL) return Verdict.ALLOW
-        val region = app.contactSource.region()
-        val contactsKnown = Access.contactsGranted(this)
-        val caller = IncomingCaller(
-            number = number,
-            international = PhoneNumbers.international(number, region),
-            country = PhoneNumbers.countryOf(number, region),
-            contact = contactsKnown && inContacts(number),
-            contactsKnown = contactsKnown,
-            emergency = isEmergency(number),
-        )
-        return Screening.decide(rules, caller)
+        val presentation = presentation(details.handlePresentation)
+        val number = handle?.schemeSpecificPart?.takeIf { presentation == Presentation.ALLOWED && it.isNotBlank() }
+        val verdict = when {
+            number == null -> Screening.decide(rules, IncomingCaller(null))
+            // Only phone numbers: a SIP address can't be looked up in the contacts as one
+            handle.scheme != PhoneAccount.SCHEME_TEL -> return Verdict.ALLOW
+            else -> {
+                val region = app.contactSource.region()
+                val contactsKnown = Access.contactsGranted(this)
+                Screening.decide(
+                    rules,
+                    IncomingCaller(
+                        number = number,
+                        international = PhoneNumbers.international(number, region),
+                        country = PhoneNumbers.countryOf(number, region),
+                        contact = contactsKnown && inContacts(number),
+                        contactsKnown = contactsKnown,
+                        emergency = isEmergency(number),
+                    ),
+                )
+            }
+        }
+        val reason = verdict.reason ?: return verdict
+        // The record for the history: by Telecom's moment of the call, which the call log takes as the call's date
+        val now = System.currentTimeMillis()
+        val time = details.creationTimeMillis.takeIf { it > 0 } ?: now
+        // The call log writes an empty number shown as allowed as unknown (its getLogNumberPresentation): the key as the row's
+        val key = ScreeningRecords.key(number, if (number == null && presentation == Presentation.ALLOWED) Presentation.UNKNOWN else presentation)
+        // After an emergency call everything rings (LOGIKA §19.4): emergency services may call back from any number; in doubt too
+        when (app.screeningJournal.pausedAt(now)) {
+            true -> {
+                app.screeningJournal.record(ScreeningRecord(key, time, ScreeningNote.EmergencyPause))
+                return Verdict.ALLOW
+            }
+            null -> return Verdict.ALLOW
+            false -> {}
+        }
+        app.screeningJournal.record(ScreeningRecord(key, time, ScreeningNote.Rule(reason)))
+        return verdict
+    }
+
+    /** Telecom's presentation as the history's (`CallHistory.presentation`), so a record finds its row. */
+    private fun presentation(value: Int): Presentation = when (value) {
+        TelecomManager.PRESENTATION_RESTRICTED -> Presentation.RESTRICTED
+        TelecomManager.PRESENTATION_PAYPHONE -> Presentation.PAYPHONE
+        TelecomManager.PRESENTATION_UNKNOWN, TelecomManager.PRESENTATION_UNAVAILABLE -> Presentation.UNKNOWN
+        else -> Presentation.ALLOWED
     }
 
     /** The rules on a cold start, before the store's first read: waited for briefly (Telecom gives the whole filtering 5 s). */

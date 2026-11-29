@@ -117,6 +117,8 @@ import sh.hnet.dialer.model.VoicemailSource
 import sh.hnet.dialer.model.VoicemailStatuses
 import sh.hnet.dialer.ui.HomeSearchBar
 import sh.hnet.dialer.ui.blocking.blockWithUndo
+import sh.hnet.dialer.ui.blocking.pauseEndText
+import sh.hnet.dialer.ui.blocking.rememberEmergencyPause
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.calls.showMessage
 import sh.hnet.dialer.ui.components.DialogConfirmButton
@@ -234,6 +236,10 @@ fun RecentsScreen(
                     filters = { Filters(filter, voicemail = voicemail, enabled = !selecting) { app.recentsFilter.value = it } },
                     below = {
                         if (filter == RecentsFilter.VOICEMAIL) VoicemailProblemCard(sources, cards)
+                        // Board 10 point 3: one line over the blocked calls while blocking is paused after an emergency call
+                        if (filter == RecentsFilter.BLOCKED) rememberEmergencyPause()?.let { end ->
+                            Text(stringResource(R.string.msg_blocking_paused_note, pauseEndText(end)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                        }
                         if (days.isEmpty()) {
                             Text(
                                 stringResource(emptyFilter(filter)),

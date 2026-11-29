@@ -96,6 +96,7 @@ fun BlockingScreen(onBack: () -> Unit, onOpenList: () -> Unit, onOpenPrefixes: (
         if (!access.state.role) {
             ProblemCard(R.drawable.ic_phone_disabled, stringResource(R.string.title_not_default), stringResource(R.string.msg_blocking_needs_role), action = stringResource(R.string.button_set_default), onAction = askRole)
         } else {
+            EmergencyPauseCard()
             SettingsGroup {
                 row { shapes ->
                     SettingsNavigationRow(shapes, R.drawable.ic_block, stringResource(R.string.title_blocked_numbers), (list as? BlockedState.Ready)?.let { stringResource(R.string.label_blocked_count, it.entries.size) }, onClick = onOpenList)
