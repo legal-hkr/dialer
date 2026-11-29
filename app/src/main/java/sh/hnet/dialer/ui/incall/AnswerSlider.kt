@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -75,6 +76,7 @@ fun AnswerSlider(onAnswer: () -> Unit, onDecline: () -> Unit, modifier: Modifier
     val decline by rememberUpdatedState(onDecline)
     val answerLabel = stringResource(R.string.button_answer)
     val declineLabel = stringResource(R.string.button_decline)
+    val sliderLabel = stringResource(R.string.content_description_answer_slider)
     val colors = MaterialTheme.colorScheme
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val haptics = LocalHapticFeedback.current
@@ -85,14 +87,7 @@ fun AnswerSlider(onAnswer: () -> Unit, onDecline: () -> Unit, modifier: Modifier
     var past by remember { mutableStateOf(false) }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Column(
-            modifier.fillMaxWidth().padding(horizontal = 24.dp).semantics {
-                customActions = listOf(
-                    CustomAccessibilityAction(answerLabel) { answer(); true },
-                    CustomAccessibilityAction(declineLabel) { decline(); true },
-                )
-            },
-        ) {
+        Column(modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
             BoxWithConstraints(Modifier.fillMaxWidth().height(88.dp)) {
                 val reach = with(LocalDensity.current) { (maxWidth / 2 - 8.dp - 36.dp).toPx() }
                 val fraction = if (reach > 0) (offset.value / reach).coerceIn(-1f, 1f) else 0f
@@ -141,6 +136,14 @@ fun AnswerSlider(onAnswer: () -> Unit, onDecline: () -> Unit, modifier: Modifier
                         .align(Alignment.Center)
                         .offset { IntOffset(offset.value.roundToInt(), 0) }
                         .morph(morph, MORPH_END, inside = true)
+                        // The handle is what TalkBack and Switch Access reach (it takes the tap): Answer and Decline are its actions
+                        .semantics {
+                            contentDescription = sliderLabel
+                            customActions = listOf(
+                                CustomAccessibilityAction(answerLabel) { answer(); true },
+                                CustomAccessibilityAction(declineLabel) { decline(); true },
+                            )
+                        }
                         .size(72.dp)
                         .shadow(3.dp, CircleShape)
                         .background(handle, CircleShape)

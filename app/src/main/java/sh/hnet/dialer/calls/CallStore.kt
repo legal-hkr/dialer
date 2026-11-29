@@ -95,6 +95,12 @@ class CallStore(private val app: DialerApplication) {
     /** End and answer (SPEC §14.1): the call to answer once the call being ended is gone, by the call being ended. */
     private var answerAfter: Pair<Long, Long>? = null
 
+    /** Ringing calls End and answer is answering, since when (elapsed time): the screen shows them as the call they are becoming, never the ringing screen again while the other call ends and Telecom answers. */
+    private val answering = HashMap<Long, Long>()
+
+    /** Each call's last Telecom state before it began to end: a call that ends held under another isn't the screen's. */
+    private val lastStates = HashMap<Long, Int>()
+
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) = changed(call)
         override fun onDetailsChanged(call: Call, details: Call.Details) = changed(call)
@@ -242,7 +248,17 @@ class CallStore(private val app: DialerApplication) {
             endedAt.remove(id)
             accounts.remove(id)
             waitingTones.remove(id)
+            // The conversation goes with the calls (D15): no stream is read on, no ask times out later
+            rttStreams.remove(id)?.on = false
+            main.removeCallbacksAndMessages(rttAskToken(id))
+            if (id in _rtt.value) _rtt.value -= id
         }
+        rttAsked.clear()
+        rttRequests.clear()
+        rttAskTokens.clear()
+        rttAccounts.clear()
+        answering.clear()
+        lastStates.clear()
         live.clear()
         ids.clear()
         participants.clear()
@@ -273,6 +289,7 @@ class CallStore(private val app: DialerApplication) {
         val outgoing = call.details.callDirection == Call.Details.DIRECTION_OUTGOING
         emergency[id] = outgoing && !number.isNullOrBlank() && app.calling.isEmergency(number)
         call.registerCallback(callback, main)
+        noteState(id, call)
         syncRtt(id, call)
         // The binding hears only changes of it, from Telecom's starting "yes": read, never assumed
         service?.let { canAddCall = it.canAddCall() }
@@ -300,12 +317,19 @@ class CallStore(private val app: DialerApplication) {
         rttAskTokens.remove(id)
         if (id in _rtt.value) _rtt.value -= id
         silenced.remove(id)
+        answering.remove(id)
+        val wasHeld = lastStates.remove(id) == Call.STATE_HOLDING
         answerPending()
         merging.remove(id)
         // A participant leaving a conference is no ended call of the screen, nor is a call merged into one (IMS ends the originals so;
         // DisconnectCause.REASON_IMS_MERGED_SUCCESSFULLY isn't public, its value is)
         // (Telephony may append its own cause: "IMS_MERGED_SUCCESSFULLY, …")
-        if (id in participants || call.details.disconnectCause?.reason?.contains(MERGED) == true) {
+        // Nor is a call that ended while the screen was another's: one going on (a call declined while another goes on, the one End and answer ended), or, for a call that ended held, any other at all – kept, its "Ended" would come back over a call held later. Others are the screen's calls still there (not participants, not already ended)
+        val others = live.filter { (other, c) ->
+            other !in participants && c.parent == null && c.details.state != Call.STATE_DISCONNECTING && c.details.state != Call.STATE_DISCONNECTED
+        }.values
+        val notShown = others.any { it.details.state != Call.STATE_HOLDING } || (wasHeld && others.isNotEmpty())
+        if (id in participants || call.details.disconnectCause?.reason?.contains(MERGED) == true || notShown) {
             participants.remove(id)
             forget(id)
             emergency.remove(id)
@@ -339,6 +363,7 @@ class CallStore(private val app: DialerApplication) {
         rttAccounts.remove(id)
         plainCalls.remove(id)
         provisionalSince.remove(id)
+        kept.remove(id)
         if (ended.remove(id) == null) return false
         safetyDrops.remove(id)?.let(main::removeCallbacks)
         emergency.remove(id)
@@ -347,8 +372,37 @@ class CallStore(private val app: DialerApplication) {
         return true
     }
 
+    /** The in-call screen is gone for good: no ended call is left to come back on the next one. */
+    fun dismissEnded() {
+        var any = false
+        for (id in ended.keys.toList()) any = forget(id) || any
+        if (any) publish()
+    }
+
+    /** The in-call screen went out of sight (Home, the screen off): a failed card kept for reading is dropped by the safety net again, so it can't come back later over another call; its reason then goes to the app's snackbar. */
+    fun screenLeft() {
+        for (id in kept) {
+            if (id !in ended || id in safetyDrops) continue
+            val drop = Runnable {
+                ended[id]?.let { failure.value = FailureNotice(it, System.currentTimeMillis(), accounts[id]) }
+                dismiss(id)
+            }
+            safetyDrops[id] = drop
+            main.postDelayed(drop, KEEP_ENDED_MS)
+        }
+    }
+
+    /** The in-call screen is back in sight: the cards kept for reading stay again. */
+    fun screenBack() {
+        for (id in kept) safetyDrops.remove(id)?.let(main::removeCallbacks)
+    }
+
+    /** Failed cards the user touched (kept for reading). */
+    private val kept = HashSet<Long>()
+
     /** A failed call's card the user is reading: not dropped by the safety net (Close, Back or Call again end it). */
     fun keepEnded(id: Long) {
+        if (id in ended) kept += id
         safetyDrops.remove(id)?.let(main::removeCallbacks)
     }
 
@@ -379,13 +433,22 @@ class CallStore(private val app: DialerApplication) {
     private fun changed(call: Call) {
         val id = ids[call] ?: return
         if (call.details.state == Call.STATE_DISCONNECTED) endedAt.putIfAbsent(id, System.currentTimeMillis())
+        noteState(id, call)
         selectAccountIfAsked(call)
         // The SIM it went out with, also when chosen on the sheet after it was added (Call again uses it)
         call.details.accountHandle?.let { accounts[id] = it }
         syncRtt(id, call)
-        if (call.details.state != Call.STATE_RINGING && call.details.state != Call.STATE_SIMULATED_RINGING) silenced.remove(id)
+        if (call.details.state != Call.STATE_RINGING && call.details.state != Call.STATE_SIMULATED_RINGING) {
+            silenced.remove(id)
+            answering.remove(id)
+        }
         answerPending()
         publish()
+    }
+
+    private fun noteState(id: Long, call: Call) {
+        val state = call.details.state
+        if (state != Call.STATE_DISCONNECTING && state != Call.STATE_DISCONNECTED) lastStates[id] = state
     }
 
     /**
@@ -506,6 +569,7 @@ class CallStore(private val app: DialerApplication) {
             rttRequested = id in rttAsked,
             rttRequest = if (phase == CallPhase.ACTIVE && !rtt) rttRequests[id] else null,
             rttDowngrade = account.toVoice,
+            answering = phase == CallPhase.RINGING && answering[id]?.let { SystemClock.elapsedRealtime() - it < ANSWER_WAIT_MS } == true,
         )
     }
 
@@ -724,7 +788,15 @@ class CallStore(private val app: DialerApplication) {
             return
         }
         answerAfter = ringing to ending
+        startAnswering(ringing)
         call.disconnect()
+    }
+
+    /** [id] is being answered from now on: shown so until Telecom answers it, or for [ANSWER_WAIT_MS] at most. */
+    private fun startAnswering(id: Long) {
+        answering[id] = SystemClock.elapsedRealtime()
+        main.postDelayed({ publish() }, ANSWER_WAIT_MS)
+        publish()
     }
 
     private fun answerPending() {
@@ -737,6 +809,9 @@ class CallStore(private val app: DialerApplication) {
         val gone = live[ending]?.details?.state.let { it == null || it == Call.STATE_DISCONNECTED }
         if (!gone) return
         answerAfter = null
+        // The wait for Telecom's answer starts now
+        answering[ringing] = SystemClock.elapsedRealtime()
+        main.postDelayed({ publish() }, ANSWER_WAIT_MS)
         call.answer(VideoProfile.STATE_AUDIO_ONLY)
     }
 
@@ -861,5 +936,8 @@ class CallStore(private val app: DialerApplication) {
 
         /** How long our ask for RTT waits for the other side before it counts as failed. */
         const val RTT_ASK_MS = 30_000L
+
+        /** How long a call End and answer answers shows as being answered, at most, once asked (the call being ended first, then Telecom). */
+        const val ANSWER_WAIT_MS = 5_000L
     }
 }

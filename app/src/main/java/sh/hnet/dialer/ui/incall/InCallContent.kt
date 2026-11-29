@@ -73,6 +73,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -143,6 +144,8 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
     val named: (CallModel) -> Caller = { other -> if (other.conference) Caller(conferenceName(context, layout.sizes[other.id] ?: 0), null, null, null) else Callers.of(context, other, book, region) }
     val held = layout.held
     val heldCaller = remember(held?.number, held?.presentation, held?.conference, held?.let { layout.sizes[it.id] }, book) { held?.let(named) }
+    // The held row swaps only when Swap would (not while a call is being placed or merged)
+    val swaps = layout.tile(Tile.SWAP)?.enabled == true
     val participantCallers = remember(layout.participants, book) { layout.participants.map { it to Callers.of(context, it, book, region) } }
     var participantsOpen by rememberSaveable(call.id) { mutableStateOf(false) }
     var messaging by rememberSaveable(call.id) { mutableStateOf(false) }
@@ -155,9 +158,11 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
     val sentTones = store.sentTones
     // The system asked for the keypad (onBringToForeground with the dialpad)
     // The keypad belongs to a call going on (one call or an emergency call; never the board, whose call is out of reach)
-    val keypadFits = (layout.layout == Layout.CALL || layout.layout == Layout.CONFERENCE || layout.layout == Layout.EMERGENCY) && call.id != InCallScreen.NO_SCREEN_ID
+    // (nor a call End and answer is still answering)
+    val keypadFits = (layout.layout == Layout.CALL || layout.layout == Layout.CONFERENCE || layout.layout == Layout.EMERGENCY) && call.id != InCallScreen.NO_SCREEN_ID && call.phase != CallPhase.RINGING
     // (not over an RTT conversation, which has no keypad)
     LaunchedEffect(keypadRequests) { if (keypadRequests > 0 && keypadFits && !layout.showsRtt) keypad = true }
+    val keypadShown = keypad && keypadFits && !layout.showsRtt
     // Our ask for RTT turned down or unanswered (LOGIKA §20.2): said once, above the call's controls
     val snackbars = remember { SnackbarHostState() }
     val unavailable = stringResource(R.string.msg_rtt_unavailable)
@@ -179,8 +184,11 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
         done(layout.layout == Layout.FAILED)
     }
     // Back hides the keypad, not the call (SPEC §13.5); on an ended call it closes at once (closed by the user: no snackbar, SPEC §10.3)
-    BackHandler(enabled = keypad && keypadFits && !layout.showsRtt) { keypad = false }
-    BackHandler(enabled = !keypad && layout.finishAfterMs != null) { done(false) }
+    // (the keypad as it shows: a call that failed with its keypad open has none, and Back closes its card)
+    BackHandler(enabled = keypadShown) { keypad = false }
+    BackHandler(enabled = !keypadShown && layout.finishAfterMs != null) { done(false) }
+    // A ringing call is answered or declined, never put away by Back (as AOSP's incoming screen; also while End and answer answers it): Home still leaves it ringing
+    BackHandler(enabled = layout.layout == Layout.INCOMING || layout.layout == Layout.WAITING || call.phase == CallPhase.RINGING) {}
     // The conference's participants (SPEC §14.3)
     if (participantsOpen && layout.layout == Layout.CONFERENCE && call.live) {
         val limit = remember(call.id) { store.conferenceLimit(call.id) }
@@ -242,7 +250,7 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                 val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
                 val kind = when {
                     layout.showsRtt -> FaceKind.RTT
-                    keypad && keypadFits -> FaceKind.KEYPAD
+                    keypadShown -> FaceKind.KEYPAD
                     layout.layout == Layout.INCOMING -> FaceKind.INCOMING
                     layout.layout == Layout.WAITING && goingCaller != null -> FaceKind.WAITING
                     else -> FaceKind.CALL
@@ -272,7 +280,9 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                         val morph = if (gone) null else Morph(this@SharedTransitionLayout, this@AnimatedContent, ringing.id, handed, pose)
                         // Silenced by a volume key, or by Dialer's rules from the start: the screen doesn't move
                         val silenced = ringing.id in snapshot.silenced || ringing.silencedByRule
-                        Box(if (gone) Modifier.fillMaxSize().graphicsLayer { alpha = 0f } else Modifier.fillMaxSize()) {
+                        // A face going away takes no touch and is no longer read out: its buttons would act on a call that has moved on (End and answer on a call waiting face fading after Hold and answer)
+                        val leaving = if (current) Modifier else Modifier.clearAndSetSemantics {}
+                        Box(if (gone) Modifier.fillMaxSize().graphicsLayer { alpha = 0f }.then(leaving) else Modifier.fillMaxSize().then(leaving)) {
                             when {
                                 shown.kind == FaceKind.KEYPAD -> InCallKeypad(
                                     shown.layout,
@@ -296,7 +306,7 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                                     snapshot.muted,
                                     store,
                                     morph,
-                                    held = { if (held != null && heldCaller != null) HeldRow(held, heldCaller) { store.swap(call.id, held.id) } },
+                                    held = { if (held != null && heldCaller != null) HeldRow(held, heldCaller, swaps) { store.swap(call.id, held.id) } },
                                 )
                                 shown.kind == FaceKind.INCOMING -> IncomingScreen(
                                     shown.layout,
@@ -339,7 +349,7 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                                 )
                                 else -> Column(Modifier.fillMaxSize()) {
                                     // Two calls (SPEC §14.2): the held one in its row over the call going on
-                                    if (held != null && heldCaller != null) HeldRow(held, heldCaller) { store.swap(call.id, held.id) }
+                                    if (held != null && heldCaller != null) HeldRow(held, heldCaller, swaps) { store.swap(call.id, held.id) }
                                     RttRequest(layout, caller, store)
                                     when {
                                         call.id == InCallScreen.NO_SCREEN_ID -> EmergencyHero(layout, Modifier.weight(1f)) { NoScreenNotice() }
@@ -359,6 +369,8 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                                     }
                                 }
                             }
+                            // Above the face going away: touches stop here (Compose hands a touch to the topmost sibling under it only)
+                            if (!current) Box(Modifier.matchParentSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } })
                         }
                     }
                 }

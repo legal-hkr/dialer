@@ -74,7 +74,7 @@ object CallNotifications {
      * over another app otherwise; else on the quiet channel, where it only sits in the shade. Answer
      * opens the screen and answers there (no trampoline through a receiver).
      */
-    fun incoming(context: Context, call: CallModel, caller: Caller, manyColors: Boolean, headsUp: Boolean): Notification {
+    fun incoming(context: Context, call: CallModel, caller: Caller, manyColors: Boolean, headsUp: Boolean, alertOnce: Boolean = true): Notification {
         val answer = PendingIntent.getActivity(
             context,
             REQUEST_ANSWER,
@@ -90,6 +90,8 @@ object CallNotifications {
             .setContentIntent(screen)
             .setCategory(Notification.CATEGORY_CALL)
             .setOngoing(true)
+            // Rebuilt as the call changes (its name read): it pops up once, not on every rebuild; [alertOnce] off pops it up again (its screen was put away)
+            .setOnlyAlertOnce(alertOnce)
         caller.reference(call)?.let(builder::addPerson)
         if (headsUp) builder.setFullScreenIntent(screen, true)
         return builder.build()

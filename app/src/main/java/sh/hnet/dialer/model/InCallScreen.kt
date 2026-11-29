@@ -138,6 +138,11 @@ object InCallScreen {
         val held = if (call.phase == CallPhase.RINGING) null else calls.lastOrNull { it.live && it.id != call.id && it.phase == CallPhase.HOLDING && !it.merging }
         val participants = if (call.conference) all.filter { it.parentId == call.id && it.live } else emptyList()
         val tiles = tiles(call, audio, muted, canAddCall, held, participants.isNotEmpty()).let { list -> if (ending) list.map { it.copy(enabled = false) } else list }
+        // Being answered by End and answer: already the call it becomes, its controls off until it goes on, never the ringing screen with its slider again while the other call ends (a drag there would decline the call the user chose to answer)
+        if (call.phase == CallPhase.RINGING && call.answering) {
+            val stillHeld = calls.lastOrNull { it.live && it.id != call.id && it.phase == CallPhase.HOLDING && !it.merging }
+            return InCallLayout(call, Layout.CALL, StateLine.Incoming, tiles.map { it.copy(enabled = false) }, endEnabled = true, finishAfterMs = null, held = stillHeld, sizes = sizes)
+        }
         if (call.phase == CallPhase.RINGING) {
             // The call going on while this one rings: the active one, else any other (held, being placed)
             // A call already ending isn't one going on: the new call rings alone

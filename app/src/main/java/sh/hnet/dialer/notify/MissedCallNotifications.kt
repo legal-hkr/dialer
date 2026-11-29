@@ -115,6 +115,7 @@ object MissedCallNotifications {
                     .setContentIntent(recents(context))
                     .setDeleteIntent(MissedCallActionReceiver.pending(context, MissedCallActionReceiver.ACTION_DISMISSED, key, ids))
                     .setAutoCancel(true)
+                    .setPublicVersion(hidden(context, calls.size, first.date))
                 CallNotifications.avatar(context, caller, manyColors)?.let { builder.setLargeIcon(Icon.createWithBitmap(it)) }
                 if (first.presentation == Presentation.ALLOWED && first.number.isNotBlank()) {
                     builder.addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_call), context.getString(R.string.button_call_back), callBack(context, key, ids, first.number)).build())
@@ -148,6 +149,7 @@ object MissedCallNotifications {
                 .setGroupSummary(true)
                 .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
                 .setOnlyAlertOnce(true)
+                .setPublicVersion(hidden(context, unseen.size, null))
                 .setContentIntent(recents(context))
                 .setDeleteIntent(MissedCallActionReceiver.pending(context, MissedCallActionReceiver.ACTION_DISMISSED, SUMMARY_KEY, unseen.map { it.id }))
                 .setAutoCancel(true)
@@ -156,6 +158,14 @@ object MissedCallNotifications {
         }
         false
     }
+
+    /** What the lock screen shows of a caller's notification while its content is hidden (AOSP's dialer too): that there are missed calls, without who called. */
+    private fun hidden(context: Context, count: Int, date: Long?): Notification = Notification.Builder(context, CallNotifications.CHANNEL_MISSED)
+        .setSmallIcon(R.drawable.ic_call_missed)
+        .setContentTitle(if (count > 1) context.getString(R.string.label_missed_calls_count, count) else context.getString(R.string.label_missed_call))
+        .setCategory(Notification.CATEGORY_MISSED_CALL)
+        .apply { date?.let { setWhen(it).setShowWhen(true) } }
+        .build()
 
     /**
      * The history can't be read but Telecom says there are [count] missed calls (the last of them from
@@ -166,6 +176,7 @@ object MissedCallNotifications {
             .setSmallIcon(R.drawable.ic_call_missed)
             .setContentTitle(if (count > 1) context.getString(R.string.label_missed_calls_count, count) else context.getString(R.string.label_missed_call))
             .setContentText(number?.takeIf { it.isNotBlank() })
+            .setPublicVersion(hidden(context, count, null))
             .setCategory(Notification.CATEGORY_MISSED_CALL)
             .setOnlyAlertOnce(true)
             .setContentIntent(recents(context))

@@ -181,6 +181,22 @@ class InCallScreenTest {
     }
 
     @Test
+    fun aCallEndAndAnswerIsAnsweringIsNoRingingScreenAgain() {
+        // The call going on is ending: without the mark the ringing call would ring alone, its slider live
+        val ending = call(CallPhase.DISCONNECTING, id = 1)
+        val ringing = call(CallPhase.RINGING, id = 2)
+        assertEquals(Layout.INCOMING, layout(ending, ringing).layout)
+        val answering = layout(ending, ringing.copy(answering = true))
+        assertEquals(Layout.CALL, answering.layout)
+        assertEquals(2L, answering.call.id)
+        assertEquals(StateLine.Incoming, answering.state)
+        assertTrue(answering.tiles.none { it.enabled })
+        assertTrue(answering.endEnabled)
+        // A held third call keeps its row
+        assertEquals(3L, layout(call(CallPhase.HOLDING, id = 3), ending, ringing.copy(answering = true)).held?.id)
+    }
+
+    @Test
     fun twoCallsShowTheHeldOneOverTheActiveWithSwapAndMerge() {
         val held = call(CallPhase.HOLDING, id = 1)
         val active = call(CallPhase.ACTIVE, id = 2).copy(canMerge = true)

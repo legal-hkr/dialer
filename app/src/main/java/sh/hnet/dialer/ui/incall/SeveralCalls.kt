@@ -56,10 +56,11 @@ import sh.hnet.dialer.ui.components.settingsRowColors
  * "On hold" with the pause icon – and Swap at the end; a tap on the row swaps too.
  */
 @Composable
-internal fun HeldRow(held: CallModel, caller: Caller, onSwap: () -> Unit) {
+internal fun HeldRow(held: CallModel, caller: Caller, enabled: Boolean, onSwap: () -> Unit) {
     val swap = stringResource(R.string.content_description_swap_calls)
     Surface(
         onClick = onSwap,
+        enabled = enabled,
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 16.dp, end = 16.dp),
@@ -73,7 +74,7 @@ internal fun HeldRow(held: CallModel, caller: Caller, onSwap: () -> Unit) {
                     Text(stringResource(R.string.label_state_on_hold), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            FilledTonalIconButton(onClick = onSwap, modifier = Modifier.size(40.dp).semantics { contentDescription = swap }) {
+            FilledTonalIconButton(onClick = onSwap, enabled = enabled, modifier = Modifier.size(40.dp).semantics { contentDescription = swap }) {
                 Icon(painterResource(R.drawable.ic_swap_calls), contentDescription = null)
             }
         }

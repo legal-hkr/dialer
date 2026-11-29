@@ -20,10 +20,10 @@
     <string name="language_name_pl" translatable="false">Polski</string>
     <string name="title_settings_reset">Reset</string>
     <string name="desc_settings_reset_row">Contacts and the call history stay</string>
-    <string name="desc_settings_reset">Every setting returns to its default and the app follows the system language. Contacts and the call history stay.</string>
+    <string name="desc_settings_reset">The app’s settings return to their defaults. Data on the phone, such as contacts and the call history, stays unchanged.</string>
     <string name="button_restore_defaults">Restore defaults</string>
     <string name="title_confirm_restore_defaults">Restore defaults?</string>
-    <string name="msg_confirm_restore_defaults">Every setting will return to its default, and the app will follow the system language. Contacts and the call history will stay as they are.</string>
+    <string name="msg_confirm_restore_defaults">Every setting, blocking rules included, will return to its default, and the app will follow the system language. Contacts, the call history and the blocked numbers list will stay unchanged.</string>
     <string name="button_restore">Restore</string>
     <string name="msg_defaults_restored">Default settings restored</string>
     <string name="title_about_license">License</string>
@@ -447,4 +447,5 @@
     <string name="title_restore_backup">Restore from a backup</string>
     <string name="desc_restore_backup_wizard">Choose a JSON file saved in Settings.</string>
     <string name="button_start">Start</string>
+    <string name="content_description_answer_slider">Answer or decline</string>
 </resources>

@@ -96,6 +96,8 @@ data class CallModel(
     val rttRequest: Int? = null,
     /** An RTT call may go back to voice only (Back to voice). */
     val rttDowngrade: Boolean = false,
+    /** A ringing call End and answer is answering (SPEC §14.1): the call going on is ending, then Telecom answers this one. */
+    val answering: Boolean = false,
 ) {
     val live: Boolean get() = phase != CallPhase.DISCONNECTED
 

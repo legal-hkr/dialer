@@ -107,7 +107,6 @@
             android:launchMode="singleTask"
             android:taskAffinity="sh.hnet.dialer.incall"
             android:showWhenLocked="true"
-            android:turnScreenOn="true"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize"
             tools:ignore="DiscouragedApi,LockedOrientationActivity" />
