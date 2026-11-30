@@ -1,0 +1,11 @@
+v0.2.0
+
+New:
+- Blocking rules for private numbers, numbers not in contacts, prefixes and countries
+- RTT: real-time text during calls, where the carrier offers it
+- Backup and restore of the settings, rules and blocked numbers
+- Two SIMs: each call’s SIM in Recents and on the call screen
+
+Fixes:
+- Calls ring in Dialer even before the first unlock after a restart
+- Numbers are matched in their international form, including short numbers and extensions

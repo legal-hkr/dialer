@@ -19,10 +19,13 @@ Call screen:
 - Mute, keypad, audio route, hold, add call; the screen turns off at the ear
 - Incoming calls with a slider over the lock screen, call waiting, decline with a message
 - Two calls with swap and merge, conferences with their participants
+- RTT (real-time text) during calls, where the carrier offers it
 
 And also:
-- Two SIMs: the SIM chosen per call, remembered per contact
+- Two SIMs: the SIM chosen per call, remembered per contact, and shown for every call
+- Blocking rules for private numbers, numbers not in contacts, prefixes and countries: allow, silence or block
 - The system’s blocked numbers: add, remove, block from Recents with Undo
 - Voicemail: the network’s notification, and messages from a visual voicemail app with a player
+- Backup and restore of the settings, blocking rules and blocked numbers to a file you choose
 - English or Polish, independent of the system language
 - Material 3 Expressive design with your phone’s colors

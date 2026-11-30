@@ -1,0 +1,11 @@
+v0.2.0
+
+Nowości:
+- Reguły blokowania numerów ukrytych, spoza kontaktów, prefiksów i krajów
+- RTT: tekst w czasie rzeczywistym w trakcie rozmowy, jeśli operator to umożliwia
+- Kopia zapasowa ustawień, reguł i zablokowanych numerów
+- Dwie karty SIM: karta każdego połączenia w Ostatnich i na ekranie rozmowy
+
+Poprawki:
+- Aplikacja obsługuje połączenia także przed pierwszym odblokowaniem po restarcie telefonu
+- Numery są porównywane w formacie międzynarodowym, także krótkie i z numerem wewnętrznym

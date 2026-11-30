@@ -19,10 +19,13 @@ Ekran rozmowy:
 - Wyciszenie, klawiatura, wybór wyjścia dźwięku, wstrzymanie, dodanie połączenia; ekran gaśnie przy uchu
 - Połączenia przychodzące z suwakiem na ekranie blokady, połączenie oczekujące, odrzucanie z wiadomością
 - Dwa połączenia z zamianą i łączeniem, konferencje z uczestnikami
+- RTT, czyli tekst w czasie rzeczywistym w trakcie rozmowy, jeśli operator obsługuje tę funkcję
 
 A także:
-- Dwie karty SIM: wybór karty przy połączeniu, zapamiętywany dla kontaktu
+- Dwie karty SIM: wybór karty przy połączeniu, zapamiętywany dla kontaktu, oraz nazwa karty przy każdym połączeniu
+- Reguły blokowania numerów ukrytych, spoza kontaktów, prefiksów i krajów: zezwalanie, wyciszanie albo blokowanie
 - Systemowa lista zablokowanych numerów: dodawanie, usuwanie, blokowanie z Ostatnich, z możliwością cofnięcia
 - Poczta głosowa: powiadomienie z sieci oraz wiadomości z aplikacji poczty wizualnej, z odtwarzaczem
+- Kopia zapasowa ustawień, reguł blokowania i zablokowanych numerów w wybranym pliku
 - Język polski lub angielski, niezależnie od języka systemu
 - Wygląd Material 3 Expressive w kolorach systemu
