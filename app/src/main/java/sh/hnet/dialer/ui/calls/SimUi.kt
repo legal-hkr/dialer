@@ -4,35 +4,65 @@ package sh.hnet.dialer.ui.calls
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import sh.hnet.dialer.DialerApplication
 import sh.hnet.dialer.R
 import sh.hnet.dialer.model.SimAccount
 import sh.hnet.dialer.ui.components.RowIcon
 import sh.hnet.dialer.ui.components.SettingsSwitchRow
 import sh.hnet.dialer.ui.components.groupShapes
 import sh.hnet.dialer.ui.components.settingsRowColors
+
+/** The name of the SIM with key [account] (a call's, a history entry's) while the phone has two or more (SPEC §6.2, §6.6, §12.1, §13.1); null with one SIM, or for one no longer in the phone. */
+@Composable
+fun simNameOf(account: String?): String? {
+    val app = LocalContext.current.applicationContext as DialerApplication
+    val sims by app.sims.state.collectAsStateWithLifecycle()
+    if (account == null || sims.accounts.size < 2) return null
+    return sims.account(account)?.name
+}
+
+/** The SIM a call rings on or goes on with, at the top of the incoming and in-call screens with two SIMs (SPEC §12.1, §13.1): `sim_card` and its name on a pill. */
+@Composable
+fun SimChip(name: String, modifier: Modifier = Modifier) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier) {
+        Row(Modifier.height(32.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(painterResource(R.drawable.ic_sim_card), contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
 
 /** An account's slot: "SIM 1", "SIM 2 (eSIM)"; null when it isn't a SIM. */
 @Composable

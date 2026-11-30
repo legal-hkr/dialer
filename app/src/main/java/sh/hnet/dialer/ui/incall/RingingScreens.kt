@@ -72,6 +72,8 @@ import sh.hnet.dialer.model.CallModel
 import sh.hnet.dialer.model.CallPhase
 import sh.hnet.dialer.model.InCallLayout
 import sh.hnet.dialer.model.InCallScreen
+import sh.hnet.dialer.ui.calls.SimChip
+import sh.hnet.dialer.ui.calls.simNameOf
 import sh.hnet.dialer.ui.components.ProblemCard
 
 /**
@@ -101,9 +103,15 @@ internal fun IncomingScreen(layout: InCallLayout, caller: Caller, silenced: Bool
         onDispose { context.unregisterReceiver(unlocked) }
     }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (locked) Icon(painterResource(R.drawable.ic_lock), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            Text(stringResource(R.string.label_incoming_call), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Two SIMs: the SIM it rings on instead of "Incoming call" (SPEC §12.1)
+        val sim = simNameOf(call.account)
+        if (sim != null) {
+            SimChip(sim, Modifier.padding(top = 16.dp))
+        } else {
+            Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (locked) Icon(painterResource(R.drawable.ic_lock), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.label_incoming_call), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         Spacer(Modifier.height(40.dp))
         RingingHero(call, caller, silenced, burst = 208.dp, avatar = 144.dp, morph)

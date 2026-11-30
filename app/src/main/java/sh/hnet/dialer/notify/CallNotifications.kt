@@ -72,9 +72,9 @@ object CallNotifications {
      * Decline. [headsUp] (the in-call screen isn't in front): on the high channel with the full-screen
      * intent, which opens the incoming screen when the phone is locked or its screen off and pops up
      * over another app otherwise; else on the quiet channel, where it only sits in the shade. Answer
-     * opens the screen and answers there (no trampoline through a receiver).
+     * opens the screen and answers there (no trampoline through a receiver). [sim]: the SIM it rings on, with two SIMs.
      */
-    fun incoming(context: Context, call: CallModel, caller: Caller, manyColors: Boolean, headsUp: Boolean, alertOnce: Boolean = true): Notification {
+    fun incoming(context: Context, call: CallModel, caller: Caller, manyColors: Boolean, headsUp: Boolean, alertOnce: Boolean = true, sim: String? = null): Notification {
         val answer = PendingIntent.getActivity(
             context,
             REQUEST_ANSWER,
@@ -86,7 +86,7 @@ object CallNotifications {
         val builder = Notification.Builder(context, if (headsUp) CHANNEL_INCOMING else CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_call)
             .setStyle(Notification.CallStyle.forIncomingCall(person(context, call, caller, manyColors), decline, answer))
-            .setContentText(context.getString(R.string.label_incoming_call))
+            .setContentText(sim?.let { context.getString(R.string.label_incoming_call_sim, it) } ?: context.getString(R.string.label_incoming_call))
             .setContentIntent(screen)
             .setCategory(Notification.CATEGORY_CALL)
             .setOngoing(true)

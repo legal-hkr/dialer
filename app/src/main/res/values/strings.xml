@@ -130,6 +130,7 @@
     <string name="label_state_ended">Ended, %1$s</string>
     <string name="label_state_ended_plain">Ended</string>
     <string name="label_incoming_call">Incoming call</string>
+    <string name="label_incoming_call_sim">Incoming call, %1$s</string>
     <string name="button_answer">Answer</string>
     <string name="button_decline">Decline</string>
     <string name="button_mute">Mute</string>

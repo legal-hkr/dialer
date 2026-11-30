@@ -31,4 +31,14 @@ class PhoneProblemsTest {
         assertEquals(PhoneProblem.NO_SIM, PhoneProblems.of(normal.copy(sim = SimCard.ABSENT, airplaneMode = true)))
         assertEquals(PhoneProblem.SIM_LOCKED, PhoneProblems.of(normal.copy(sim = SimCard.LOCKED, inService = false, wifiCalling = false)))
     }
+
+    @Test
+    fun `with two SIMs one that works is enough, a card only when none can`() {
+        assertEquals(SimCard.READY, PhoneProblems.simOf(listOf(SimCard.ABSENT, SimCard.READY)))
+        assertEquals(SimCard.READY, PhoneProblems.simOf(listOf(SimCard.LOCKED, SimCard.READY)))
+        assertEquals(SimCard.LOCKED, PhoneProblems.simOf(listOf(SimCard.LOCKED, SimCard.ABSENT)))
+        assertEquals(SimCard.ABSENT, PhoneProblems.simOf(listOf(SimCard.ABSENT, SimCard.ABSENT)))
+        assertEquals(SimCard.ABSENT, PhoneProblems.simOf(emptyList()))
+        assertEquals(SimCard.OTHER, PhoneProblems.simOf(listOf(SimCard.OTHER, SimCard.ABSENT)))
+    }
 }

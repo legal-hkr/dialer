@@ -16,6 +16,17 @@ enum class PhoneProblem { NO_SIM, SIM_LOCKED, AIRPLANE_WIFI_CALLING, AIRPLANE, N
 
 object PhoneProblems {
     /**
+     * The SIM state of a phone with [slots] (SPEC §11: "two SIMs, one off" is no card): ready when any SIM is, else locked when any is,
+     * else absent when every slot is empty (none at all counts as absent), else in between (a SIM being read, a network-locked one).
+     */
+    fun simOf(slots: List<SimCard>): SimCard = when {
+        SimCard.READY in slots -> SimCard.READY
+        SimCard.LOCKED in slots -> SimCard.LOCKED
+        slots.all { it == SimCard.ABSENT } -> SimCard.ABSENT
+        else -> SimCard.OTHER
+    }
+
+    /**
      * The one card to show, in this order: no SIM, SIM locked, airplane mode (with or without Wi-Fi
      * calling), no service. None while calls can go out normally, including over Wi-Fi alone.
      */

@@ -19,7 +19,7 @@ enum class BlockReason { LIST, RULE_PRIVATE, RULE_NOT_IN_CONTACTS }
  * @param number The number as the history keeps it; empty when hidden or unknown
  * @param date Wall clock time the call started
  * @param duration Seconds it lasted (0 when not connected)
- * @param account The calling account's id (the SIM), for two SIMs (4b)
+ * @param account The calling account's key (the SIM: component and id, as [sh.hnet.dialer.phone.SimAccounts.keyOf]); null when the history doesn't say
  * @param unseen A missed call the user hasn't seen yet (`NEW` = 1)
  */
 data class CallEntry(
@@ -119,10 +119,11 @@ object Recents {
 
     /**
      * The list (SPEC §6.1, §6.2, LOGIKA §9.2): [calls] newest first through [filter], joined – the
-     * same number on the same day with no other number between – and grouped by day in [zone].
-     * Joining follows the filter: two missed calls with an answered one between join under Missed.
+     * same number on the same day and the same SIM with no other number between – and grouped by day
+     * in [zone]. Joining follows the filter: two missed calls with an answered one between join under Missed.
+     * [bySim]: only while the phone has two SIMs or more, whose names the rows show; with one, calls of a SIM gone the same day join too.
      */
-    fun days(calls: List<CallEntry>, filter: RecentsFilter, zone: ZoneId): List<RecentDay> {
+    fun days(calls: List<CallEntry>, filter: RecentsFilter, zone: ZoneId, bySim: Boolean = true): List<RecentDay> {
         val days = ArrayList<RecentDay>()
         var rows = ArrayList<RecentRow>()
         var day: LocalDate? = null
@@ -142,8 +143,8 @@ object Recents {
             if (callDay != day) {
                 closeDay()
                 day = callDay
-            } else if (joined.isNotEmpty() && (joined.first().numberKey != call.numberKey || joined.first().postDial != call.postDial || joined.first().kind == CallKind.VOICEMAIL || call.kind == CallKind.VOICEMAIL)) {
-                // A voicemail is a row of its own (its player), never joined with calls or another voicemail
+            } else if (joined.isNotEmpty() && (joined.first().numberKey != call.numberKey || joined.first().postDial != call.postDial || (bySim && joined.first().account != call.account) || joined.first().kind == CallKind.VOICEMAIL || call.kind == CallKind.VOICEMAIL)) {
+                // A voicemail is a row of its own (its player), never joined with calls or another voicemail; calls on another SIM are another row (the owner, 29 Nov 2026)
                 closeRow()
             }
             joined += call

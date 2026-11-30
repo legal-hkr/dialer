@@ -34,6 +34,28 @@ class RecentsTest {
         CallEntry(nextId++, number, presentation, kind, time, unseen = unseen)
 
     @Test
+    fun callsOnAnotherSimAreAnotherRow() {
+        // The owner, 29 Nov 2026: rows join only within one SIM
+        val calls = listOf(
+            call("+48601234567", CallKind.MISSED, at(27, 14)).copy(account = "sim2"),
+            call("+48601234567", CallKind.MISSED, at(27, 13)).copy(account = "sim1"),
+            call("+48601234567", CallKind.INCOMING, at(27, 12)).copy(account = "sim1"),
+        )
+        val rows = Recents.days(calls, RecentsFilter.ALL, zone).single().rows
+        assertEquals(listOf(1, 2), rows.map { it.count })
+    }
+
+    @Test
+    fun withOneSimCallsOfAnotherJoinAgain() {
+        // A SIM taken out the same day: its name isn't shown, so its calls don't split the row
+        val calls = listOf(
+            call("+48601234567", CallKind.MISSED, at(27, 14)).copy(account = "sim2"),
+            call("+48601234567", CallKind.MISSED, at(27, 13)).copy(account = "sim1"),
+        )
+        assertEquals(listOf(2), Recents.days(calls, RecentsFilter.ALL, zone, bySim = false).single().rows.map { it.count })
+    }
+
+    @Test
     fun threeConsecutiveCallsOfOneNumberOnOneDayAreOneRow() {
         val calls = listOf(
             call("+48601234567", CallKind.MISSED, at(27, 14)),

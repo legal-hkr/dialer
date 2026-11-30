@@ -129,6 +129,7 @@
     <string name="label_state_ended">Zakończono, %1$s</string>
     <string name="label_state_ended_plain">Zakończono</string>
     <string name="label_incoming_call">Połączenie przychodzące</string>
+    <string name="label_incoming_call_sim">Połączenie przychodzące, %1$s</string>
     <string name="button_answer">Odbierz</string>
     <string name="button_decline">Odrzuć</string>
     <string name="button_mute">Wycisz</string>

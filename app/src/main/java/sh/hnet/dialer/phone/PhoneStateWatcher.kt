@@ -1,5 +1,7 @@
 package sh.hnet.dialer.phone
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -22,14 +24,20 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
- * The phone's state for the keypad's problem cards (SPEC §11): the service state from Telephony's
- * callback (no permission needed for it), airplane mode from the global setting, the SIM's state read
- * again with every change. A phone without calling has no problems to show.
+ * The phone's state for the keypad's problem cards (SPEC §11): the service state of every active SIM from Telephony's callback (no permission
+ * needed for it), airplane mode from the global setting, each slot's SIM state read again with every change. With two SIMs a card shows only
+ * when neither can call (SPEC §11: one SIM off is no card). Without the phone permission the SIMs can't be listed: the default one alone, as before.
+ * A phone without calling has no problems to show.
  */
 class PhoneStateWatcher(private val context: Context) {
 
     private val telephony = context.getSystemService(TelephonyManager::class.java)
     private val subscriptionManager = context.getSystemService(SubscriptionManager::class.java)
+
+    /** One SIM's watch: its own TelephonyManager and callback, and the service state it last told (null until it has). */
+    private class Watch(val telephony: TelephonyManager, val callback: TelephonyCallback) {
+        var service: ServiceState? = null
+    }
 
     fun signals(): Flow<PhoneSignals?> = callbackFlow {
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CALLING)) {
@@ -37,49 +45,96 @@ class PhoneStateWatcher(private val context: Context) {
             awaitClose { }
             return@callbackFlow
         }
-        var service: ServiceState? = null
-        // The service state comes from Telephony at once on registering, but not always without a SIM: the SIM's
-        // own problems are told without waiting, the rest waits for it (a guess would flash "No service")
+        // By subscription id; DEFAULT when the SIMs can't be listed
+        val watches = HashMap<Int, Watch>()
+        // A listener's call already on its way when the flow closes registers nothing more
+        var closed = false
+        // The service states come from Telephony at once on registering, but not always without a SIM: the SIM's own problems are told
+        // without waiting, the rest waits for the first state (a guess would flash "No service"), and for the others while none is in service
         fun emit() {
-            val sim = sim()
-            val state = service
-            if (state == null && sim != SimCard.ABSENT && sim != SimCard.LOCKED) return
-            trySend(PhoneSignals(airplaneMode = airplaneMode(), sim = sim, inService = state?.state == ServiceState.STATE_IN_SERVICE, wifiCalling = state?.let(::wifiCalling) == true && WifiCalling.offered(context, voiceSubscription())))
+            if (closed) return
+            val sim = PhoneProblems.simOf(slots())
+            val states = watches.map { (id, watch) -> id to watch.service }
+            val told = states.mapNotNull { (id, state) -> state?.let { id to it } }
+            val inService = told.any { (_, state) -> state.state == ServiceState.STATE_IN_SERVICE }
+            if (sim != SimCard.ABSENT && sim != SimCard.LOCKED && (told.isEmpty() || told.size < states.size && !inService)) return
+            val wifi = told.any { (id, state) -> wifiCalling(state) && WifiCalling.offered(context, if (id == DEFAULT) voiceSubscription() else id) }
+            trySend(PhoneSignals(airplaneMode = airplaneMode(), sim = sim, inService = inService, wifiCalling = wifi))
         }
-        val callback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
-            override fun onServiceStateChanged(state: ServiceState) {
-                service = state
-                emit()
+        fun watch(id: Int) {
+            val manager = if (id == DEFAULT) telephony else telephony.createForSubscriptionId(id)
+            lateinit var watch: Watch
+            val callback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
+                override fun onServiceStateChanged(state: ServiceState) {
+                    watch.service = state
+                    emit()
+                }
             }
+            watch = Watch(manager, callback)
+            watches[id] = watch
+            manager.registerTelephonyCallback(context.mainExecutor, callback)
+        }
+        // The SIMs in the phone now: a watch for each new one, none for one gone
+        fun follow() {
+            if (closed) return
+            val ids = activeSubscriptions()?.takeIf { it.isNotEmpty() } ?: listOf(DEFAULT)
+            for (gone in watches.keys - ids.toSet()) watches.remove(gone)?.let { it.telephony.unregisterTelephonyCallback(it.callback) }
+            for (id in ids) if (id !in watches) watch(id)
         }
         val airplane = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) = emit()
         }
-        // A SIM put in or taken out changes the subscriptions; its state is read again then
+        // A SIM put in or taken out changes the subscriptions: they are followed again and every slot's state read again
         val subscriptions = object : SubscriptionManager.OnSubscriptionsChangedListener() {
-            override fun onSubscriptionsChanged() = emit()
+            override fun onSubscriptionsChanged() {
+                follow()
+                emit()
+            }
         }
         // The carrier's config (whether it offers Wi-Fi calling) comes some time after the boot or a new SIM
         val carrierConfig = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = emit()
         }
         context.contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON), false, airplane)
-        telephony.registerTelephonyCallback(context.mainExecutor, callback)
+        follow()
         subscriptionManager.addOnSubscriptionsChangedListener(context.mainExecutor, subscriptions)
         // Sent by the phone process, not the system's own: an exported receiver, for a broadcast only the system may send
         context.registerReceiver(carrierConfig, IntentFilter(CarrierConfigManager.ACTION_CARRIER_CONFIG_CHANGED), Context.RECEIVER_EXPORTED)
         emit()
         awaitClose {
-            telephony.unregisterTelephonyCallback(callback)
+            closed = true
+            for (watch in watches.values) watch.telephony.unregisterTelephonyCallback(watch.callback)
+            watches.clear()
             subscriptionManager.removeOnSubscriptionsChangedListener(subscriptions)
             context.contentResolver.unregisterContentObserver(airplane)
             context.unregisterReceiver(carrierConfig)
         }
     }.distinctUntilChanged()
 
+    /** The active SIMs' subscription ids; null without the phone permission (or telephony). */
+    // MissingPermission: READ_PHONE_STATE is checked first
+    @SuppressLint("MissingPermission")
+    private fun activeSubscriptions(): List<Int>? {
+        if (context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return null
+        return try {
+            subscriptionManager.activeSubscriptionInfoList.orEmpty().map { it.subscriptionId }
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    /** Each slot's SIM, read now (no permission needed). */
+    private fun slots(): List<SimCard> = (0 until telephony.activeModemCount.coerceAtLeast(1)).map { slot ->
+        try {
+            simCard(telephony.getSimState(slot))
+        } catch (_: RuntimeException) {
+            SimCard.OTHER
+        }
+    }
+
     private fun airplaneMode() = Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
 
-    private fun sim(): SimCard = when (telephony.simState) {
+    private fun simCard(state: Int): SimCard = when (state) {
         TelephonyManager.SIM_STATE_READY -> SimCard.READY
         TelephonyManager.SIM_STATE_ABSENT -> SimCard.ABSENT
         // Network-locked SIMs are not "unlock it with the PIN": no card of their own
@@ -96,5 +151,10 @@ class PhoneStateWatcher(private val context: Context) {
      */
     private fun wifiCalling(state: ServiceState): Boolean = state.networkRegistrationInfoList.any {
         it.transportType == AccessNetworkConstants.TRANSPORT_TYPE_WLAN && it.domain and NetworkRegistrationInfo.DOMAIN_PS != 0 && it.isNetworkRegistered
+    }
+
+    private companion object {
+        /** The default SIM's watch, when the SIMs can't be listed. */
+        const val DEFAULT = Int.MIN_VALUE
     }
 }

@@ -49,6 +49,7 @@ import sh.hnet.dialer.model.Recents
 import sh.hnet.dialer.model.ScreeningRecord
 import sh.hnet.dialer.model.ScreeningRecords
 import sh.hnet.dialer.notify.MissedCallNotifications
+import sh.hnet.dialer.phone.SimAccounts
 
 /** The call history as Recents and the details see it. */
 sealed interface HistoryState {
@@ -154,7 +155,7 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
     private suspend fun read(): List<CallEntry> = withContext(Dispatchers.IO) {
         val columns = arrayOf(
             Calls._ID, Calls.NUMBER, Calls.NUMBER_PRESENTATION, Calls.TYPE, Calls.DATE, Calls.DURATION,
-            Calls.PHONE_ACCOUNT_ID, Calls.FEATURES, Calls.NEW, Calls.IS_READ, Calls.MISSED_REASON, Calls.BLOCK_REASON,
+            Calls.PHONE_ACCOUNT_ID, Calls.PHONE_ACCOUNT_COMPONENT_NAME, Calls.FEATURES, Calls.NEW, Calls.IS_READ, Calls.MISSED_REASON, Calls.BLOCK_REASON,
             Calls.VOICEMAIL_URI, Calls.TRANSCRIPTION, Calls.POST_DIAL_DIGITS,
         )
         val calls = ArrayList<CallEntry>()
@@ -171,6 +172,7 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
             val date = c.getColumnIndexOrThrow(Calls.DATE)
             val duration = c.getColumnIndexOrThrow(Calls.DURATION)
             val account = c.getColumnIndexOrThrow(Calls.PHONE_ACCOUNT_ID)
+            val component = c.getColumnIndexOrThrow(Calls.PHONE_ACCOUNT_COMPONENT_NAME)
             val features = c.getColumnIndexOrThrow(Calls.FEATURES)
             val new = c.getColumnIndexOrThrow(Calls.NEW)
             val read = c.getColumnIndexOrThrow(Calls.IS_READ)
@@ -189,7 +191,7 @@ class CallHistory(private val context: Context, private val scope: CoroutineScop
                     kind = kind,
                     date = c.getLong(date),
                     duration = c.getLong(duration),
-                    account = c.getString(account),
+                    account = SimAccounts.keyOf(c.getString(component), c.getString(account)),
                     wifi = bits and Calls.FEATURES_WIFI != 0,
                     hd = bits and Calls.FEATURES_HD_CALL != 0,
                     volte = bits and Calls.FEATURES_VOLTE != 0,

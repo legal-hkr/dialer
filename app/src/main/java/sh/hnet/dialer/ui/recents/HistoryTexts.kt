@@ -26,6 +26,7 @@ import sh.hnet.dialer.model.Recents
 import sh.hnet.dialer.model.RulePrefixes
 import sh.hnet.dialer.model.RuleReason
 import sh.hnet.dialer.model.ScreeningNote
+import sh.hnet.dialer.ui.calls.simNameOf
 
 /** A day's name (SPEC §6.1): Today, Yesterday, the weekday (capitalized), else the date in the system's way, with the year when not this year. */
 @Composable
@@ -95,11 +96,13 @@ fun callHeadline(call: CallEntry): String = when (call.kind) {
 
 /**
  * A call's second line in the details (SPEC §6.6): the day and time, then what the history says –
- * VoLTE, Wi-Fi, HD, RTT, why it was missed or blocked – comma-joined.
+ * the SIM (two SIMs), VoLTE, Wi-Fi, HD, RTT, why it was missed or blocked – comma-joined.
  */
 @Composable
 fun callFacts(call: CallEntry, today: LocalDate, day: LocalDate): String {
     val parts = mutableListOf(dayText(Recents.dayName(day, today)), timeText(call.date))
+    // Two SIMs: the call's SIM first among the facts (SPEC §6.6)
+    simNameOf(call.account)?.let { parts += it }
     if (call.volte) parts += stringResource(R.string.label_feature_volte)
     if (call.wifi) parts += stringResource(R.string.label_feature_wifi)
     if (call.hd) parts += stringResource(R.string.label_feature_hd)

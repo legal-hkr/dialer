@@ -2,6 +2,7 @@ package sh.hnet.dialer.phone
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.telecom.PhoneAccount
@@ -115,5 +116,12 @@ class SimAccounts(private val context: Context, scope: CoroutineScope) {
     companion object {
         /** An account's key: its component and id, stable across restarts. */
         fun keyOf(handle: PhoneAccountHandle): String = "${handle.componentName.flattenToShortString()}/${handle.id}"
+
+        /** The same key from the call log's columns (`PHONE_ACCOUNT_COMPONENT_NAME`, kept flattened in full, and `PHONE_ACCOUNT_ID`); null without either. */
+        fun keyOf(component: String?, id: String?): String? {
+            if (component.isNullOrBlank() || id.isNullOrBlank()) return null
+            val name = ComponentName.unflattenFromString(component) ?: return null
+            return "${name.flattenToShortString()}/$id"
+        }
     }
 }

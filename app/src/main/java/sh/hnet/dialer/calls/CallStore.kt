@@ -547,6 +547,7 @@ class CallStore(private val app: DialerApplication) {
             canHold = details.can(Call.Details.CAPABILITY_HOLD),
             canMute = details.can(Call.Details.CAPABILITY_MUTE),
             wifi = details.hasProperty(Call.Details.PROPERTY_WIFI),
+            account = details.accountHandle?.let(SimAccounts::keyOf),
             hd = details.hasProperty(Call.Details.PROPERTY_HIGH_DEF_AUDIO) && hdShown(details.accountHandle),
             emergency = emergency[id] == true || details.hasProperty(Call.Details.PROPERTY_NETWORK_IDENTIFIED_EMERGENCY_CALL),
             end = if (phase == CallPhase.DISCONNECTED && cause != null) EndReason(cause.code, cause.label?.toString(), cause.description?.toString()) else null,
@@ -755,7 +756,8 @@ class CallStore(private val app: DialerApplication) {
 
     fun answer(id: Long) = live[id]?.answer(VideoProfile.STATE_AUDIO_ONLY)
 
-    fun decline(id: Long) = live[id]?.reject(Call.REJECT_REASON_DECLINED)
+    /** Declines [id] as AOSP's dialer does: the plain reject reaches every calling app's onReject(); the one with a reason reaches only those that handle it (a SIM's do, many VoIP ones and the debug RTT account don't, and the call then went on ringing). */
+    fun decline(id: Long) = live[id]?.reject(false, null)
 
     /**
      * Declines [id] with [text], which Telecom sends to the caller itself (SPEC §12.3): once, and only
@@ -819,7 +821,8 @@ class CallStore(private val app: DialerApplication) {
     fun end(id: Long) {
         val call = live[id] ?: return
         val ringing = call.details.state == Call.STATE_RINGING || call.details.state == Call.STATE_SIMULATED_RINGING
-        if (ringing) call.reject(Call.REJECT_REASON_DECLINED) else call.disconnect()
+        // The plain reject, as in decline()
+        if (ringing) call.reject(false, null) else call.disconnect()
     }
 
     /** The waiting tones: sent ([send]) or dropped. */

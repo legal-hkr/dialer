@@ -67,7 +67,8 @@ class DialerInCallService : InCallService() {
         scope.launch {
             // The contacts are read while a call exists, for its name and avatar
             val region = app.contactSource.region()
-            combine(app.calls.state, app.contactBook.state, app.preferences.listSettings, app.calls.screenShown) { snapshot, book, settings, shown ->
+            // The SIMs too, read off the main thread: the incoming notification names the SIM once they are known
+            combine(app.calls.state, app.contactBook.state, app.preferences.listSettings, app.calls.screenShown, app.sims.state) { snapshot, book, settings, shown, sims ->
                 // The screen's calls, not a conference's participants
                 val call = InCallScreen.primary(snapshot.live.filter { !it.participant })
                 // The screen goes dark at the ear while the sound is in the earpiece and the call is being placed or under way
@@ -96,7 +97,9 @@ class DialerInCallService : InCallService() {
                     } catch (_: RuntimeException) {
                         Caller(it.number?.takeIf { number -> it.presentation == Presentation.ALLOWED && number.isNotBlank() } ?: getString(R.string.label_unknown_caller), null, null, null)
                     }
-                    Ongoing(trimmed, caller, settings.avatarColors, headsUp)
+                    // Two SIMs: the SIM it rings on, in the incoming notification's text (SPEC §12.2)
+                    val sim = if (it.phase == CallPhase.RINGING && sims.accounts.size > 1) sims.account(it.account)?.name else null
+                    Ongoing(trimmed, caller, settings.avatarColors, headsUp, sim)
                 }
             }
                 .distinctUntilChanged()
@@ -114,7 +117,7 @@ class DialerInCallService : InCallService() {
                         val notification = withContext(Dispatchers.IO) {
                             try {
                                 if (ongoing.call.phase == CallPhase.RINGING) {
-                                    CallNotifications.incoming(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors, ongoing.headsUp, alertOnce)
+                                    CallNotifications.incoming(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors, ongoing.headsUp, alertOnce, ongoing.sim)
                                 } else {
                                     CallNotifications.ongoing(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors)
                                 }
@@ -153,7 +156,7 @@ class DialerInCallService : InCallService() {
     }
 
     /** What the ongoing notification shows; a change of anything else doesn't rebuild it. */
-    private data class Ongoing(val call: CallModel, val caller: Caller, val manyColors: Boolean, val headsUp: Boolean)
+    private data class Ongoing(val call: CallModel, val caller: Caller, val manyColors: Boolean, val headsUp: Boolean, val sim: String? = null)
 
     /**
      * The call's notification as the foreground service's: a ringing call under its own id, so it is
@@ -172,7 +175,7 @@ class DialerInCallService : InCallService() {
                 // Refused (the role lost meanwhile): outside a foreground service the system takes a CallStyle only with a full-screen intent, which a ringing call has when it may pop up; any other gets a plain notification (a call the rules silenced never pops up, nor one whose screen is in front)
                 val fallback = withContext(Dispatchers.IO) {
                     if (ongoing.call.phase == CallPhase.RINGING && ongoing.headsUp) {
-                        CallNotifications.incoming(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors, headsUp = true, alertOnce = alertOnce)
+                        CallNotifications.incoming(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors, headsUp = true, alertOnce = alertOnce, sim = ongoing.sim)
                     } else {
                         CallNotifications.ongoing(this@DialerInCallService, ongoing.call, ongoing.caller, ongoing.manyColors, callStyle = false)
                     }
@@ -220,6 +223,8 @@ class DialerInCallService : InCallService() {
     }
 
     override fun onCallAdded(call: Call) {
+        // The calling accounts read again (one enabled or added since the app was last opened, a VoIP one): the SIM chip and the notification name the right one
+        app.sims.refresh()
         val model = app.calls.added(call)
         // An emergency call this service sees (only when Dialer is the system's phone app): the rules pause too
         if (model.emergency) {

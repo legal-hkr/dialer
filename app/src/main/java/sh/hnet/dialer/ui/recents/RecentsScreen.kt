@@ -120,6 +120,7 @@ import sh.hnet.dialer.ui.blocking.pauseEndText
 import sh.hnet.dialer.ui.blocking.rememberEmergencyPause
 import sh.hnet.dialer.ui.calls.LocalCalls
 import sh.hnet.dialer.ui.calls.showMessage
+import sh.hnet.dialer.ui.calls.simNameOf
 import sh.hnet.dialer.ui.components.DialogConfirmButton
 import sh.hnet.dialer.ui.components.DialogDismissButton
 import sh.hnet.dialer.ui.components.EmptyState
@@ -185,8 +186,18 @@ fun RecentsScreen(
     LaunchedEffect(ready, filter, waiting, voicemail) {
         if (filter == RecentsFilter.VOICEMAIL && ready != null && waiting == null && !voicemail) app.recentsFilter.value = RecentsFilter.ALL
     }
-    val days = remember(ready, filter, zone) { ready?.let { Recents.days(it.calls, filter, zone) }.orEmpty() }
+    // Rows of one number split by SIM only while the names of two SIMs show (simNameOf)
+    val sims by app.sims.state.collectAsStateWithLifecycle()
+    val bySim = sims.accounts.size > 1
+    val days = remember(ready, filter, zone, bySim) { ready?.let { Recents.days(it.calls, filter, zone, bySim) }.orEmpty() }
     val rows = remember(days) { days.flatMap { it.rows } }
+    // Rows split or joined anew (a SIM put in or taken out): a selected row may now hold other calls, so the selection starts over
+    var splitBefore by rememberSaveable { mutableStateOf(bySim) }
+    LaunchedEffect(bySim) {
+        if (bySim == splitBefore) return@LaunchedEffect
+        splitBefore = bySim
+        selected = emptyList()
+    }
     // Selected rows that are gone (deleted, filtered away) drop out of the selection
     LaunchedEffect(rows) {
         val keys = rows.map { it.key }.toSet()
@@ -529,7 +540,8 @@ private fun HistoryRow(
     val name = if (row.count > 1) stringResource(R.string.label_name_with_count, caller.name, row.count) else caller.name
     // A voicemail's length after its time (board 09: "Komórka, 14:06, 0:41"); a call Dialer's rules silenced says so (SPEC §18.4: "Komórka, 07:58, wyciszone")
     val silenced = first.kind == CallKind.MISSED && MissedReason.SILENCED_BY_RULE in first.missedReasons
-    val line = listOfNotNull(kind, timeText(first.date), if (row.voicemail) durationText(first.duration) else null, if (silenced) stringResource(R.string.label_silenced) else null).joinToString(", ")
+    // Two SIMs: the SIM's name after the time (SPEC §6.2); a row's calls are all of one SIM
+    val line = listOfNotNull(kind, timeText(first.date), if (row.voicemail) durationText(first.duration) else null, simNameOf(first.account), if (silenced) stringResource(R.string.label_silenced) else null).joinToString(", ")
     SegmentedListItem(
         onClick = { if (selecting) onToggle(row.key) else onOpen(row) },
         onLongClick = { onToggle(row.key) },

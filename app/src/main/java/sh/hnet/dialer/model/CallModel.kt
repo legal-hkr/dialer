@@ -76,6 +76,8 @@ data class CallModel(
     val provisional: Boolean = false,
     val canManage: Boolean = false,
     val merging: Boolean = false,
+    /** The calling account's key (the SIM it rings on or goes out with, as `SimAccounts.keyOf`); null while it has none (Telecom waits for one). */
+    val account: String? = null,
     /** Telecom waits for a SIM (several, no default, LOGIKA §5): the keys of the accounts it offers; null otherwise. */
     val simChoices: List<String>? = null,
     /** Telecom can decline it with a text message (it sends the text itself, but offers this only with a default SMS app, LOGIKA §6.3). */

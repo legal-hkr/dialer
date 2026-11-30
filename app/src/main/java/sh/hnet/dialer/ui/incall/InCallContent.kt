@@ -102,7 +102,9 @@ import sh.hnet.dialer.model.RttTranscript
 import sh.hnet.dialer.model.SimChoice
 import sh.hnet.dialer.model.StateLine
 import sh.hnet.dialer.model.Tile
+import sh.hnet.dialer.ui.calls.SimChip
 import sh.hnet.dialer.ui.calls.SimSheet
+import sh.hnet.dialer.ui.calls.simNameOf
 import sh.hnet.dialer.ui.components.Avatar
 import sh.hnet.dialer.ui.components.DialogConfirmButton
 import sh.hnet.dialer.ui.components.DialogDismissButton
@@ -348,6 +350,10 @@ fun InCallContent(keypadRequests: Int, onFinish: () -> Unit) {
                                     onDeclineWithMessage = { messaging = true },
                                 )
                                 else -> Column(Modifier.fillMaxSize()) {
+                                    // Two SIMs: the SIM the call goes on with, centered at the top (SPEC §13.1); not on the emergency screen (§14.4)
+                                    simNameOf(layout.call.account)?.takeIf { !layout.call.emergency }?.let {
+                                        SimChip(it, Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
+                                    }
                                     // Two calls (SPEC §14.2): the held one in its row over the call going on
                                     if (held != null && heldCaller != null) HeldRow(held, heldCaller, swaps) { store.swap(call.id, held.id) }
                                     RttRequest(layout, caller, store)
