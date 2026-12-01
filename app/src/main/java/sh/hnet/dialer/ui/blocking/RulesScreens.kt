@@ -11,7 +11,6 @@ import android.telephony.TelephonyManager
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,19 +21,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
@@ -101,12 +97,15 @@ import sh.hnet.dialer.model.RulePrefixes
 import sh.hnet.dialer.phone.Access
 import sh.hnet.dialer.ui.components.DialogConfirmButton
 import sh.hnet.dialer.ui.components.DialogDismissButton
-import sh.hnet.dialer.ui.components.LocalSnackbarLift
+import sh.hnet.dialer.ui.components.MAIN_ACTION_CLEARANCE
+import sh.hnet.dialer.ui.components.MainActionItem
+import sh.hnet.dialer.ui.components.MainActionMenu
 import sh.hnet.dialer.ui.components.ProblemCard
 import sh.hnet.dialer.ui.components.SettingsGroup
 import sh.hnet.dialer.ui.components.SettingsPage
 import sh.hnet.dialer.ui.components.TooltipIconButton
 import sh.hnet.dialer.ui.components.groupShapes
+import sh.hnet.dialer.ui.components.mainActionPlace
 import sh.hnet.dialer.ui.components.menuScroll
 import sh.hnet.dialer.ui.components.settingsRowColors
 import sh.hnet.dialer.ui.people.ContactsAccessCard
@@ -329,20 +328,21 @@ fun PrefixesScreen(onBack: () -> Unit, snackbars: SnackbarHostState, messageScop
                             }
                         }
                     }
-                    // Room for the buttons over the last row
-                    Spacer(Modifier.height(72.dp))
+                    // Room for the pill over the last row
+                    Spacer(Modifier.height(MAIN_ACTION_CLEARANCE))
                 }
             }
         }
-        // Above a showing snackbar, as the family's FABs
-        val lift by animateDpAsState(LocalSnackbarLift.current, MaterialTheme.motionScheme.defaultSpatialSpec())
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp + lift),
-        ) {
-            AddButton(R.string.button_add_prefix) { adding = Adding.PREFIX }
-            AddButton(R.string.button_add_country) { adding = Adding.COUNTRY }
-        }
+        // One pill unfolding into the two kinds (the owner, 1 Dec 2026; decisions-m3 item 9), over the two tonal buttons in the end corner
+        MainActionMenu(
+            R.drawable.ic_add,
+            stringResource(R.string.button_add_rule),
+            listOf(
+                MainActionItem(R.drawable.ic_dialpad, R.string.button_rule_prefix) { adding = Adding.PREFIX },
+                MainActionItem(R.drawable.ic_public, R.string.button_rule_country) { adding = Adding.COUNTRY },
+            ),
+            modifier = Modifier.align(Alignment.BottomCenter).mainActionPlace(),
+        )
     }
     when (adding) {
         Adding.PREFIX -> AddPrefixDialog(onAdd = add, onDismiss = { adding = null })
@@ -352,15 +352,6 @@ fun PrefixesScreen(onBack: () -> Unit, snackbars: SnackbarHostState, messageScop
 }
 
 private enum class Adding { PREFIX, COUNTRY }
-
-@Composable
-private fun AddButton(label: Int, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
-        Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-        Text(stringResource(label))
-    }
-}
 
 /**
  * Add a prefix (SPEC §18.3): the prefix in a field with the phone keyboard ("+48 22 800", or national
@@ -565,5 +556,5 @@ fun pauseEndText(end: Long): String {
 @Composable
 internal fun EmergencyPauseCard() {
     val end = rememberEmergencyPause() ?: return
-    ProblemCard(R.drawable.ic_emergency_filled, stringResource(R.string.title_blocking_paused, pauseEndText(end)), stringResource(R.string.msg_blocking_paused))
+    ProblemCard(R.drawable.ic_emergency, stringResource(R.string.title_blocking_paused, pauseEndText(end)), stringResource(R.string.msg_blocking_paused))
 }

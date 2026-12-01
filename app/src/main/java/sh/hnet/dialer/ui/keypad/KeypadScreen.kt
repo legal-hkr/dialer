@@ -300,7 +300,7 @@ private fun PlaceLine(emergency: Boolean, owner: Pair<BookContact, PhoneEntry>?,
     Row(Modifier.fillMaxWidth().height(24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         when {
             emergency -> {
-                Icon(painterResource(R.drawable.ic_emergency_filled), contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                Icon(painterResource(R.drawable.ic_emergency), contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.label_emergency_number), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
             }
@@ -337,7 +337,7 @@ private fun CallButton(emergency: Boolean, onCall: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
             modifier = Modifier.height(64.dp).widthIn(min = 200.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_emergency_filled), contentDescription = null, modifier = Modifier.size(24.dp))
+            Icon(painterResource(R.drawable.ic_emergency), contentDescription = null, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.button_emergency_call), style = MaterialTheme.typography.titleMedium)
         }
@@ -348,7 +348,7 @@ private fun CallButton(emergency: Boolean, onCall: () -> Unit) {
             shape = CircleShape,
             modifier = Modifier.height(64.dp).widthIn(min = 144.dp).semantics { contentDescription = call },
         ) {
-            Icon(painterResource(R.drawable.ic_call_filled), contentDescription = null, modifier = Modifier.size(28.dp))
+            Icon(painterResource(R.drawable.ic_call), contentDescription = null, modifier = Modifier.size(28.dp))
         }
     }
 }
@@ -368,7 +368,7 @@ private fun SimCallButton(accounts: List<SimAccount>, pick: SimPick, rememberedK
         SplitButtonLayout(
             leadingButton = {
                 SplitButtonDefaults.LeadingButton(onClick = onCall, modifier = Modifier.height(64.dp)) {
-                    Icon(painterResource(R.drawable.ic_call_filled), contentDescription = null, modifier = Modifier.size(24.dp))
+                    Icon(painterResource(R.drawable.ic_call), contentDescription = null, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(stringResource(R.string.button_call), style = MaterialTheme.typography.titleMedium)

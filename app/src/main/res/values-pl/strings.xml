@@ -303,8 +303,9 @@
     <string name="label_rules_summary_none">Bez reguł</string>
     <string name="msg_rule_deleted">Usunięto regułę</string>
     <string name="msg_empty_prefixes">Brak prefiksów i krajów.</string>
-    <string name="button_add_prefix">Dodaj prefiks</string>
-    <string name="button_add_country">Dodaj kraj</string>
+    <string name="button_add_rule">Dodaj regułę</string>
+    <string name="button_rule_prefix">Prefiks</string>
+    <string name="button_rule_country">Kraj</string>
     <string name="title_add_prefix">Dodaj prefiks</string>
     <string name="hint_prefix">Prefiks</string>
     <string name="desc_prefix_example">Na przykład: +48 22 800</string>

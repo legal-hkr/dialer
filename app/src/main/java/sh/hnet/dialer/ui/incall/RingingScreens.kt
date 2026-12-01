@@ -246,7 +246,7 @@ internal fun WaitingScreen(
                 }
             }
             FilledTonalButton(onClick = onEndAndAnswer, modifier = wide) {
-                Icon(painterResource(R.drawable.ic_call_end_filled), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Icon(painterResource(R.drawable.ic_call_end), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                 Text(stringResource(R.string.button_end_and_answer), style = MaterialTheme.typography.titleMedium)
             }
@@ -342,7 +342,7 @@ internal fun EmergencyHero(layout: InCallLayout, modifier: Modifier, notice: (@C
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_emergency_filled), contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(18.dp))
+            Icon(painterResource(R.drawable.ic_emergency), contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(18.dp))
             Text(stringResource(R.string.label_emergency_call), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onErrorContainer)
         }
         Spacer(Modifier.height(56.dp))

@@ -3,7 +3,6 @@
 package sh.hnet.dialer.ui.blocking
 
 import android.telephony.PhoneNumberUtils
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -19,8 +17,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedListItem
@@ -42,7 +38,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -67,7 +62,8 @@ import sh.hnet.dialer.model.Presentation
 import sh.hnet.dialer.ui.components.DialogConfirmButton
 import sh.hnet.dialer.ui.components.DialogDismissButton
 import sh.hnet.dialer.ui.components.LazySettingsPage
-import sh.hnet.dialer.ui.components.LocalSnackbarLift
+import sh.hnet.dialer.ui.components.MAIN_ACTION_CLEARANCE
+import sh.hnet.dialer.ui.components.MainActionButton
 import sh.hnet.dialer.ui.components.ProblemCard
 import sh.hnet.dialer.ui.components.SETTINGS_ROW_GAP
 import sh.hnet.dialer.ui.components.SettingsGroup
@@ -75,6 +71,7 @@ import sh.hnet.dialer.ui.components.SettingsNavigationRow
 import sh.hnet.dialer.ui.components.SettingsPage
 import sh.hnet.dialer.ui.components.TooltipIconButton
 import sh.hnet.dialer.ui.components.groupShapes
+import sh.hnet.dialer.ui.components.mainActionPlace
 import sh.hnet.dialer.ui.components.settingsRowColors
 import sh.hnet.dialer.ui.incall.CallerAvatar
 import sh.hnet.dialer.ui.welcome.rememberAccess
@@ -171,16 +168,13 @@ fun BlockedNumbersScreen(onBack: () -> Unit, snackbars: SnackbarHostState, messa
                         }
                     }
                     // Room for the button over the last row
-                    item(key = "fab") { Spacer(Modifier.height(88.dp)) }
+                    item(key = "fab") { Spacer(Modifier.height(MAIN_ACTION_CLEARANCE)) }
                 }
             }
         }
         if (ready) {
-            // Above a showing snackbar, as the family's FABs
-            val lift by animateDpAsState(LocalSnackbarLift.current, MaterialTheme.motionScheme.defaultSpatialSpec())
-            FloatingActionButton(onClick = { adding = true }, modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 16.dp + lift)) {
-                Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.button_add_number))
-            }
+            // A pill with its words, centred, above a showing snackbar (the owner, 1 Dec 2026; decisions-m3 item 9)
+            MainActionButton(R.drawable.ic_add, stringResource(R.string.button_add_number), onClick = { adding = true }, modifier = Modifier.align(Alignment.BottomCenter).mainActionPlace())
         }
     }
     if (adding) AddNumberDialog(region, onDismiss = { adding = false })

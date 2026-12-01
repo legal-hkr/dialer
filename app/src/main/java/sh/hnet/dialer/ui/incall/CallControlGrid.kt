@@ -212,6 +212,6 @@ internal fun EndButton(enabled: Boolean, width: Dp, modifier: Modifier = Modifie
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
         modifier = modifier.width(width).height(height).semantics { contentDescription = label },
     ) {
-        Icon(painterResource(R.drawable.ic_call_end_filled), contentDescription = null, modifier = Modifier.size(32.dp))
+        Icon(painterResource(R.drawable.ic_call_end), contentDescription = null, modifier = Modifier.size(32.dp))
     }
 }

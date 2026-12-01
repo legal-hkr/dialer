@@ -86,7 +86,7 @@ fun CallBar(modifier: Modifier = Modifier) {
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
                 modifier = Modifier.size(48.dp),
             ) {
-                Icon(painterResource(R.drawable.ic_call_end_filled), contentDescription = stringResource(R.string.content_description_end_call))
+                Icon(painterResource(R.drawable.ic_call_end), contentDescription = stringResource(R.string.content_description_end_call))
             }
         }
     }

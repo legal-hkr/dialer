@@ -6,11 +6,13 @@ import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 import sh.hnet.dialer.R
 
-/** Navigation bar destinations, in the bar's order (SPEC §3.1); Recents and Keypad have no filled icon of their own. */
+/**
+ * Navigation bar destinations, in the bar's order (SPEC §3.1). The app's icons are filled (the owner, 1 Dec 2026; decisions-m3 item 8), an unselected destination keeps the outlined one as M3's bar draws it; Recents and Keypad are lines only, the same either way.
+ */
 enum class Tab(@param:StringRes val label: Int, @param:DrawableRes val icon: Int, @param:DrawableRes val selectedIcon: Int) {
-    FAVORITES(R.string.label_nav_favorites, R.drawable.ic_star, R.drawable.ic_star_filled),
+    FAVORITES(R.string.label_nav_favorites, R.drawable.ic_star_outlined, R.drawable.ic_star),
     RECENTS(R.string.label_nav_recents, R.drawable.ic_history, R.drawable.ic_history),
-    CONTACTS(R.string.label_nav_contacts, R.drawable.ic_contacts, R.drawable.ic_contacts_filled),
+    CONTACTS(R.string.label_nav_contacts, R.drawable.ic_contacts_outlined, R.drawable.ic_contacts),
     KEYPAD(R.string.label_nav_keypad, R.drawable.ic_dialpad, R.drawable.ic_dialpad),
 }
 

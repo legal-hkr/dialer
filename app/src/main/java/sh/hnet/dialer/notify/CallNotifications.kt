@@ -153,7 +153,7 @@ object CallNotifications {
             builder.setStyle(Notification.CallStyle.forOngoingCall(person, hangUp))
         } else {
             builder.setContentTitle(caller.name)
-                .addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_call_end_filled), context.getString(R.string.content_description_end_call), hangUp).build())
+                .addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_call_end), context.getString(R.string.content_description_end_call), hangUp).build())
         }
         return builder
             .setContentText(text)

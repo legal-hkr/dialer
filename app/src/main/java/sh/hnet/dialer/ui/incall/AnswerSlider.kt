@@ -126,10 +126,10 @@ fun AnswerSlider(onAnswer: () -> Unit, onDecline: () -> Unit, modifier: Modifier
                 // A pill at the track's height (88 dp); growing into the panel it keeps round corners close to the panel's own
                 Box(Modifier.matchParentSize().morph(morph, MORPH_PANEL, clip = PanelShape).background(track, RoundedCornerShape(44.dp)))
                 Box(Modifier.align(AbsoluteAlignment.CenterLeft).padding(start = 8.dp).size(72.dp), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_call_end_filled), contentDescription = null, tint = colors.error, modifier = Modifier.size(32.dp))
+                    Icon(painterResource(R.drawable.ic_call_end), contentDescription = null, tint = colors.error, modifier = Modifier.size(32.dp))
                 }
                 Box(Modifier.align(AbsoluteAlignment.CenterRight).padding(end = 8.dp).size(72.dp), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_call_filled), contentDescription = null, tint = colors.primary, modifier = Modifier.size(32.dp))
+                    Icon(painterResource(R.drawable.ic_call), contentDescription = null, tint = colors.primary, modifier = Modifier.size(32.dp))
                 }
                 Box(
                     Modifier
@@ -172,7 +172,7 @@ fun AnswerSlider(onAnswer: () -> Unit, onDecline: () -> Unit, modifier: Modifier
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(painterResource(R.drawable.ic_call_filled), contentDescription = null, tint = onHandle, modifier = Modifier.size(32.dp))
+                    Icon(painterResource(R.drawable.ic_call), contentDescription = null, tint = onHandle, modifier = Modifier.size(32.dp))
                 }
             }
             // The labels under the ends, centered under their 72 dp targets

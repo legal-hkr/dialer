@@ -127,7 +127,7 @@ fun PersonScreen(
             actions = {
                 if (details != null) {
                     TooltipIconButton(
-                        if (details.starred) R.drawable.ic_star_filled else R.drawable.ic_star,
+                        if (details.starred) R.drawable.ic_star else R.drawable.ic_star_outlined,
                         stringResource(R.string.content_description_favorite),
                         { if (!ContactIntents.view(context, details.lookupKey, details.id)) onNoContactsApp() },
                     )

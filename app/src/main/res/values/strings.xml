@@ -310,8 +310,9 @@
     <string name="label_rules_summary_none">No rules</string>
     <string name="msg_rule_deleted">Rule deleted</string>
     <string name="msg_empty_prefixes">No prefixes or countries.</string>
-    <string name="button_add_prefix">Add prefix</string>
-    <string name="button_add_country">Add country</string>
+    <string name="button_add_rule">Add rule</string>
+    <string name="button_rule_prefix">Prefix</string>
+    <string name="button_rule_country">Country</string>
     <string name="title_add_prefix">Add a prefix</string>
     <string name="hint_prefix">Prefix</string>
     <string name="desc_prefix_example">For example: +48 22 800</string>
