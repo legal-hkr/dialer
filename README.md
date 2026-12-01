@@ -2,7 +2,7 @@
 
 A private phone app for Android with its own call screen: T9 on the keypad, favorites and contacts for calling, Recents with Undo, two calls and conferences, RTT, two SIMs, blocking rules and blocked numbers, voicemail, backup, and no Internet access.
 
-**Current version**: v0.2.0
+**Current version**: v0.2.1
 
 Source code and releases: [git.hnet.sh/hkr/dialer](https://git.hnet.sh/hkr/dialer)
 

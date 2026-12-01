@@ -1,0 +1,6 @@
+v0.2.1
+
+Changes:
+- “Add number” is now a labeled button at the bottom center; “Add prefix” and “Add country” are replaced by one “Add rule” button that expands into Prefix and Country
+- Icons are now filled, as in newer Android apps, including in notifications; icons for unselected or unset items stay outlined
+- Updated build tools

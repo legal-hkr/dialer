@@ -1,0 +1,6 @@
+v0.2.1
+
+Zmiany:
+- „Dodaj numer” to przycisk z podpisem na środku u dołu, a „Dodaj prefiks” i „Dodaj kraj” zastąpił jeden przycisk „Dodaj regułę”, który rozwija się do „Prefiks” i „Kraj”
+- Ikony są wypełnione, jak w nowszych aplikacjach Androida, także w powiadomieniach; ikony niewybranych lub nieustawionych elementów pozostają obrysowane
+- Zaktualizowane narzędzia do budowania
