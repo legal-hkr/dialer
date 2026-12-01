@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -76,7 +77,8 @@ fun MainActionMenu(@DrawableRes icon: Int, text: String, items: List<MainActionI
     FloatingActionButtonMenu(
         expanded = expanded,
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier,
+        // M3's menu keeps 16 dp of its own under the button (FabMenuButtonPaddingBottom, material3 1.5.0) on top of mainActionPlace's 16 dp: moved down by it, the pill stands where MainActionButton does
+        modifier = modifier.offset(y = 16.dp),
         button = {
             ExtendedFloatingActionButton(
                 onClick = { expanded = !expanded },
